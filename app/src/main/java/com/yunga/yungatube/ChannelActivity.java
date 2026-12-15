@@ -69,6 +69,7 @@ public final class ChannelActivity extends Activity {
             finish();return;
         }
         Ui.lightBars(this);
+        Ui.remoteFocus(this);
         build();
         if(playlist!=null)loadPlaylist(false);
         else loadChannel();

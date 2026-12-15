@@ -64,6 +64,54 @@ final class Ui {
         a.setTheme(night ? R.style.Theme_YungaTube_Dark : R.style.Theme_YungaTube);
     }
 
+    private static Boolean tv;
+
+    /** True on Android TV / TV boxes (remote control instead of a touch screen). */
+    static boolean isTv(Context c) {
+        if (tv == null) {
+            android.app.UiModeManager ui = (android.app.UiModeManager)
+                c.getSystemService(Context.UI_MODE_SERVICE);
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            tv = (ui != null && ui.getCurrentModeType()
+                    == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+                || pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+                || !pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
+        }
+        return tv;
+    }
+
+    /** Video columns for feeds: several on a TV, one on a phone. */
+    static int columns(Context c) {
+        return isTv(c) ? 4 : 1;
+    }
+
+    /**
+     * Remote-control support: every clickable view becomes focusable and the
+     * focused one gets a green outline, so it is always clear what OK will open.
+     */
+    static void remoteFocus(Activity a) {
+        if (!isTv(a)) return;
+        final View root = a.getWindow().getDecorView();
+        final GradientDrawable ring = new GradientDrawable();
+        ring.setColor(Color.TRANSPARENT);
+        ring.setStroke(dp(a,3), RED);
+        ring.setCornerRadius(dp(a,10));
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> makeFocusable(root));
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldView, newView) -> {
+            if (oldView != null && oldView.getForeground() == ring) oldView.setForeground(null);
+            if (newView != null && newView.getForeground() == null
+                    && !(newView instanceof android.widget.EditText)) newView.setForeground(ring);
+        });
+    }
+
+    private static void makeFocusable(View v) {
+        if (v.isClickable() && !v.isFocusable()) v.setFocusable(true);
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) makeFocusable(g.getChildAt(i));
+        }
+    }
+
     /** System bar flags for the current palette. */
     static int barFlags() {
         return dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;

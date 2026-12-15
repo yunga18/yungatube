@@ -21,7 +21,8 @@ final class Cards {
     static View video(Activity a, JSONObject video, long resumeMs, String extra,
                       Runnable open, Runnable menu, Runnable longPress) {
         LinearLayout card=Ui.vertical(a);
-        int width=a.getResources().getDisplayMetrics().widthPixels;
+        int cols=Ui.columns(a);
+        int width=(a.getResources().getDisplayMetrics().widthPixels-Ui.dp(a,12)*(cols>1?cols+1:0))/cols;
         card.addView(thumbnail(a,video,resumeMs,0),
             new LinearLayout.LayoutParams(-1,width*9/16));
 

@@ -2,6 +2,13 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.7.0: versión para TV box y Android TV
+
+- La misma APK detecta si se ejecuta en una TV y se adapta sola; en el celular no cambia nada.
+- Aparece en la pantalla de inicio de Android TV / Google TV con su propio banner.
+- Control remoto: el elemento seleccionado se marca con un borde verde; inicio en cuadrícula de 4 columnas (Shorts en 6).
+- Reproductor con el control: ← → retrocede/adelanta 10 s, OK pausa o reanuda, ↑ (o Menú) abre Funciones (calidad, subtítulos, videos relacionados, siguiente video, ir al canal), ↓ muestra los controles, Atrás vuelve.
+
 ## Novedades v0.6.0: funciones tipo Premium y modo oscuro
 
 - **Saltar patrocinios (SponsorBlock):** omite automáticamente los anuncios dentro del video, la autopromoción y los recordatorios de «suscríbete». Funciona también en segundo plano y en el mini reproductor. Se puede desactivar en ⚙ Configuración. Solo se envían 4 caracteres del hash del video, no el video que ves.

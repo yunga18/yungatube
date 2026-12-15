@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
         Ui.theme(this);
         super.onCreate(state);
         Ui.lightBars(this);
+        Ui.remoteFocus(this);
         drawLayout();
         changeTab("Inicio");
         openIncoming(getIntent());
@@ -505,17 +506,18 @@ public final class MainActivity extends Activity {
         if(picked.size()<4)picked=all;
         int width=getResources().getDisplayMetrics().widthPixels;
         int gap=Ui.dp(this,4);
-        int tileW=(width-gap*3)/2;
+        int cols=Ui.isTv(this)?6:2;
+        int tileW=(width-gap*(cols+1))/cols;
         LinearLayout row=null;
         for(int i=0;i<picked.size();i++){
-            if(i%2==0){
+            if(i%cols==0){
                 row=Ui.horizontal(this);
                 row.setPadding(gap,0,gap,gap);
                 feed.addView(row);
             }
             JSONObject item=picked.get(i);
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(tileW,tileW*16/9);
-            if(i%2==1)p.leftMargin=gap;
+            if(i%cols!=0)p.leftMargin=gap;
             row.addView(Cards.shortTile(this,item,()->play(item,null)),p);
         }
         if(feed.getChildCount()==0)empty("No encontramos Shorts para mostrar.");
@@ -576,7 +578,25 @@ public final class MainActivity extends Activity {
     private void addCard(JSONObject video,long resumeMs,String suffix,Runnable action,Runnable longPress){
         View card=Cards.video(this,video,resumeMs,suffix,action,
             ()->videoMenu(video,action),longPress);
-        feed.addView(card,Ui.lp(this,-1,-2));
+        int cols=Ui.columns(this);
+        if(cols<=1){feed.addView(card,Ui.lp(this,-1,-2));return;}
+        // TV: rows of several cards, like the YouTube app on a television.
+        View last=feed.getChildCount()==0?null:feed.getChildAt(feed.getChildCount()-1);
+        LinearLayout row;
+        if(last instanceof LinearLayout && "grid".equals(last.getTag())
+                && ((LinearLayout)last).getChildCount()<cols){
+            row=(LinearLayout)last;
+        }else{
+            row=Ui.horizontal(this);
+            row.setTag("grid");
+            row.setGravity(Gravity.TOP);
+            row.setPadding(Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6),0);
+            row.setWeightSum(cols);
+            feed.addView(row,Ui.lp(this,-1,-2));
+        }
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);
+        p.setMargins(Ui.dp(this,6),0,Ui.dp(this,6),0);
+        row.addView(card,p);
     }
 
     private void videoMenu(JSONObject video,Runnable open){

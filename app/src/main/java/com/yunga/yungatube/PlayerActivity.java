@@ -151,6 +151,7 @@ public final class PlayerActivity extends Activity {
         }catch(Exception ignored){queue=null;}
         queueIndex=getIntent().getIntExtra("queueIndex",0);
         Ui.lightBars(this);
+        Ui.remoteFocus(this);
         build();
         Store.visited(this,video);
         if(!offline)loadVideo();
@@ -241,7 +242,8 @@ public final class PlayerActivity extends Activity {
         playerView.setKeepScreenOn(true);
         playerView.setShowNextButton(false);
         playerView.setShowPreviousButton(false);
-        playerView.setFullscreenButtonClickListener(full->setRequestedOrientation(full
+        // A TV is always full screen, so it gets no full-screen button.
+        if(!Ui.isTv(this))playerView.setFullscreenButtonClickListener(full->setRequestedOrientation(full
             ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
         viewport.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
@@ -822,38 +824,87 @@ public final class PlayerActivity extends Activity {
     // ----------------------------------------------------------------- dialogs
 
     private void showToolsDialog() {
-        String[] choices={
-            "☾ Temporizador de descanso",
-            "⚙ Calidad",
-            "▶ Velocidad",
-            "▣ Ventana flotante",
-            "♫ Solo audio",
-            "⤓ Descargar MP4",
-            "◷ Ver después",
-            "★ Favoritos",
-            "ℹ Reproducción en segundo plano"
-        };
+        List<String> labels=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
+        labels.add("☾ Temporizador de descanso");actions.add(this::showSleepTimerDialog);
+        labels.add("⚙ Calidad");actions.add(this::qualityPicker);
+        if(captions.length()>0 && !live){labels.add("CC Subtítulos");actions.add(this::captionPicker);}
+        if(!live){labels.add("▶ Velocidad");actions.add(this::speedPicker);}
+        if(upcoming()!=null){labels.add("⏭ Siguiente video");actions.add(this::playNext);}
+        if(firstRelated!=null){labels.add("☰ Videos relacionados");actions.add(this::relatedPicker);}
+        labels.add("◉ Ir al canal");actions.add(()->ChannelActivity.open(this,video));
+        if(!Ui.isTv(this)){labels.add("▣ Ventana flotante");actions.add(this::enterPip);}
+        labels.add("♫ Solo audio");actions.add(this::playAudioOnly);
+        if(!Ui.isTv(this)){labels.add("⤓ Descargar MP4");actions.add(this::saveOffline);}
+        labels.add("◷ Ver después");actions.add(()->laterButton.performClick());
+        labels.add("★ Favoritos");actions.add(()->savedButton.performClick());
+        labels.add("ℹ Reproducción en segundo plano");
+        actions.add(()->new AlertDialog.Builder(this)
+            .setTitle("Segundo plano")
+            .setMessage("La reproducción continúa con la pantalla "+
+                "apagada cuando el servicio multimedia está activo. "+
+                "Android puede detenerla si restringe la batería.")
+            .setPositiveButton("Entendido",null).show());
         new AlertDialog.Builder(this)
             .setTitle("Funciones · YungaTube "+Ui.version(this))
-            .setItems(choices,(dialog,choice)->{
-                switch(choice) {
-                    case 0: showSleepTimerDialog();break;
-                    case 1: qualityPicker();break;
-                    case 2: speedPicker();break;
-                    case 3: enterPip();break;
-                    case 4: playAudioOnly();break;
-                    case 5: saveOffline();break;
-                    case 6: laterButton.performClick();break;
-                    case 7: savedButton.performClick();break;
-                    default:
-                        new AlertDialog.Builder(this)
-                            .setTitle("Segundo plano")
-                            .setMessage("La reproducción continúa con la pantalla "+
-                                "apagada cuando el servicio multimedia está activo. "+
-                                "Android puede detenerla si restringe la batería.")
-                            .setPositiveButton("Entendido",null).show();
-                }
-            }).setNegativeButton("Cerrar",null).show();
+            .setItems(labels.toArray(new String[0]),(dialog,choice)->actions.get(choice).run())
+            .setNegativeButton("Cerrar",null).show();
+    }
+
+    /** On a TV the list under the video is hidden, so suggestions open in a dialog. */
+    private void relatedPicker(){
+        JSONArray items=video.optJSONArray("recommendedVideos");
+        if(items==null || items.length()==0){toast("No hay videos relacionados");return;}
+        List<String> labels=new ArrayList<>();
+        List<JSONObject> videos=new ArrayList<>();
+        for(int i=0;i<items.length() && videos.size()<20;i++){
+            JSONObject v=items.optJSONObject(i);
+            if(v==null || Ui.id(v).isEmpty())continue;
+            videos.add(v);
+            labels.add(v.optString("title","Video")+"\n"+v.optString("author",""));
+        }
+        new AlertDialog.Builder(this).setTitle("Videos relacionados")
+            .setItems(labels.toArray(new String[0]),(d,which)->openVideo(videos.get(which)))
+            .setNegativeButton("Cerrar",null).show();
+    }
+
+    /**
+     * TV remote while the on-screen controls are hidden: ← → jump 10 s, OK pauses
+     * or resumes, ↑ opens Funciones (quality, subtitles, related…), ↓ shows the controls.
+     */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        if(Ui.isTv(this) && controller!=null && countdown==null && !playerView.isControllerFullyVisible()){
+            int code=e.getKeyCode();
+            boolean down=e.getAction()==android.view.KeyEvent.ACTION_DOWN;
+            switch(code){
+                case android.view.KeyEvent.KEYCODE_DPAD_LEFT:
+                case android.view.KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if(down && !live){
+                        long step=code==android.view.KeyEvent.KEYCODE_DPAD_LEFT?-10_000:10_000;
+                        long duration=controller.getDuration();
+                        long target=Math.max(0,controller.getCurrentPosition()+step);
+                        if(duration>0)target=Math.min(target,duration-500);
+                        controller.seekTo(target);
+                        showIndicator((step<0?"⏪  ":"⏩  ")+Ui.duration((int)(target/1000)));
+                    }
+                    return true;
+                case android.view.KeyEvent.KEYCODE_DPAD_CENTER:
+                case android.view.KeyEvent.KEYCODE_ENTER:
+                    if(down && e.getRepeatCount()==0){
+                        if(controller.isPlaying()){controller.pause();showIndicator("❚❚  Pausa");}
+                        else{controller.play();showIndicator("▶  Reproducir");}
+                    }
+                    return true;
+                case android.view.KeyEvent.KEYCODE_DPAD_UP:
+                case android.view.KeyEvent.KEYCODE_MENU:
+                    if(down && e.getRepeatCount()==0)showToolsDialog();
+                    return true;
+                case android.view.KeyEvent.KEYCODE_DPAD_DOWN:
+                    if(down)playerView.showController();
+                    return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     private void qualityPicker(){
@@ -1404,7 +1455,7 @@ public final class PlayerActivity extends Activity {
 
     @Override public void onUserLeaveHint(){
         super.onUserLeaveHint();
-        if(getSharedPreferences(Api.PREFS,0).getBoolean("auto_pip",true)
+        if(!Ui.isTv(this) && getSharedPreferences(Api.PREFS,0).getBoolean("auto_pip",true)
             && Build.VERSION.SDK_INT>=26 && controller!=null && controller.isPlaying())
             enterPip();
     }
@@ -1443,6 +1494,12 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override public void onBackPressed(){
+        if(Ui.isTv(this)){
+            if(countdown!=null){cancelCountdown();status.setVisibility(View.GONE);return;}
+            if(playerView.isControllerFullyVisible()){playerView.hideController();return;}
+            finish();
+            return;
+        }
         if(getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE){
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }else minimize();

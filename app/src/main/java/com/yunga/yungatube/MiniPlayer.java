@@ -141,6 +141,8 @@ final class MiniPlayer {
             return false;
         };
         card.setOnTouchListener(touch);
+        // Remote control: OK on the focused card reopens the full player.
+        card.setOnClickListener(v->open());
         video.setOnTouchListener(touch);
         title.setOnTouchListener(touch);
     }
