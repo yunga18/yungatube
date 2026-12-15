@@ -2,6 +2,13 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.5.1: video que no se congela
+
+- Motor de extracción actualizado a NewPipeExtractor v0.27.1 (descifrado de firma «n» actualizado: evita que YouTube limite la velocidad y el video se quede cargando).
+- Vigilante de imagen congelada: si el audio sigue pero no llegan cuadros de video, el reproductor se reinicia en el mismo punto; si vuelve a pasar, baja la calidad automáticamente.
+- Vigilante de carga: si un video se queda cargando más de 14 s (20 s en directos), prueba otro formato.
+- Calidad inicial a 30 fps (los 60 fps cuestan más al teléfono y se congelaban en algunos equipos).
+
 ## Novedades v0.5.0: canales, mini reproductor y actualizaciones sin desinstalar
 
 - **Canales:** toca la foto o el nombre del canal (en la lista, en el reproductor o «◉ Ir al canal» en ⋮) para abrir su página con banner, suscriptores, descripción y botón Suscribirse. Secciones **Videos, Shorts, En vivo y Listas**, con carga infinita al desplazarte.

@@ -77,6 +77,9 @@ public final class PlayerActivity extends Activity {
     private int queueIndex=0;
     private TextView nextUp;
     private boolean minimizing=false;
+    /** When the current load started waiting, for the stuck-loading watchdog. */
+    private long bufferingSince=0;
+    private int handledStalls=0;
 
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<StreamOption> options=new ArrayList<>();
@@ -93,6 +96,7 @@ public final class PlayerActivity extends Activity {
     private final Runnable sleepUiTicker=new Runnable() {
         @Override public void run() {
             refreshSleepTimer();
+            watchdog();
             sleepUiHandler.postDelayed(this,1000);
         }
     };
@@ -509,13 +513,17 @@ public final class PlayerActivity extends Activity {
     private int defaultOption(){
         String wanted=getSharedPreferences(Api.PREFS,0).getString("preferred_quality","720p");
         for(int i=0;i<options.size();i++)if(options.get(i).label.equals(wanted))return i;
-        int best=-1;
-        for(int i=0;i<options.size();i++){
-            StreamOption o=options.get(i);
-            if(DASH.equals(o.kind) && o.height<=720 && (best<0 || o.height>=options.get(best).height))
-                best=i;
+        // 30 fps first: 60 fps is much heavier to decode and freezes on slower phones.
+        for(int pass=0;pass<2;pass++){
+            int best=-1;
+            for(int i=0;i<options.size();i++){
+                StreamOption o=options.get(i);
+                if(!DASH.equals(o.kind) || o.height>720)continue;
+                if(pass==0 && !o.label.endsWith("p"))continue;
+                if(best<0 || o.height>=options.get(best).height)best=i;
+            }
+            if(best>=0)return best;
         }
-        if(best>=0)return best;
         for(int i=0;i<options.size();i++)if(!AUDIO.equals(options.get(i).kind))return i;
         return 0;
     }
@@ -528,6 +536,14 @@ public final class PlayerActivity extends Activity {
             status.setVisibility(View.VISIBLE);
             return;
         }
+        if(tryAnotherSource())return;
+        status.setText((live?"El directo no se pudo reproducir: ":"La reproducción falló: ")+
+            error.getErrorCodeName()+"\nVuelve a intentarlo en unos segundos.");
+        status.setVisibility(View.VISIBLE);
+    }
+
+    /** Switches to the most compatible source not tried yet; false when none is left. */
+    private boolean tryAnotherSource(){
         tried.add(position);
         long seek=controller==null?0:Math.max(0,controller.getCurrentPosition());
         String[] order={MUXED,PLAIN,HLS,DASH,AUDIO};
@@ -544,12 +560,53 @@ public final class PlayerActivity extends Activity {
                 position=pick;
                 if(AUDIO.equals(kind))toast("No se pudo cargar la imagen; reproduciendo solo audio.");
                 playOption(options.get(pick),seek);
-                return;
+                return true;
             }
         }
-        status.setText((live?"El directo no se pudo reproducir: ":"La reproducción falló: ")+
-            error.getErrorCodeName()+"\nVuelve a intentarlo en unos segundos.");
-        status.setVisibility(View.VISIBLE);
+        return false;
+    }
+
+    /**
+     * Runs every second while the screen is visible. A load stuck for too long moves
+     * to another format; a picture that keeps freezing moves to a lower quality.
+     */
+    private void watchdog(){
+        if(controller==null || offline || options.isEmpty())return;
+        int state=controller.getPlaybackState();
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(state==Player.STATE_BUFFERING && controller.getPlayWhenReady()){
+            if(bufferingSince==0)bufferingSince=now;
+            else if(now-bufferingSince>(live?20_000:14_000)){
+                bufferingSince=0;
+                toast("La carga está tardando; probando otro formato...");
+                if(!tryAnotherSource()){
+                    tried.clear();
+                    playOption(options.get(position),Math.max(0,controller.getCurrentPosition()));
+                }
+            }
+        }else bufferingSince=0;
+        if(id.equals(PlaybackService.stallVideoId) && PlaybackService.stallCount>=2
+                && PlaybackService.stallCount>handledStalls){
+            handledStalls=PlaybackService.stallCount;
+            lowerQuality();
+        }
+    }
+
+    /** Next lower video quality, or the single-file MP4 when already at the lowest HD one. */
+    private void lowerQuality(){
+        StreamOption now=options.get(position);
+        int pick=-1;
+        for(int i=0;i<options.size();i++){
+            StreamOption o=options.get(i);
+            if(i==position || AUDIO.equals(o.kind) || HLS.equals(o.kind))continue;
+            boolean lower=o.height>0 && o.height<now.height
+                || (o.height==now.height && now.label.length()>o.label.length());
+            if(lower && (pick<0 || o.height>options.get(pick).height))pick=i;
+        }
+        if(pick<0)return;
+        position=pick;
+        toast("El video se congelaba; cambiando a "+options.get(pick).label);
+        playOption(options.get(pick),controller==null?0:Math.max(0,controller.getCurrentPosition()));
     }
 
     // ---------------------------------------------------------------- playback
@@ -619,6 +676,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void playOption(StreamOption stream,long seek){
+        handledStalls=0;
         qualityButton.setText("⚙ "+stream.label);
         status.setText(live?"Conectando con el directo...":"Cargando video...");
         status.setVisibility(View.VISIBLE);

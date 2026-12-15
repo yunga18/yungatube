@@ -1,5 +1,6 @@
 package com.yunga.yungatube;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
@@ -52,6 +53,37 @@ public final class PlaybackService extends MediaSessionService {
             }
         }
     };
+    /**
+     * Frozen-picture watchdog: when audio keeps playing but no video frame has been
+     * shown for a while (decoder stuck after a surface change, a slow phone, a
+     * stalled video track), the player is flushed with a seek to the same position.
+     * The watch screen lowers the quality if that keeps happening.
+     */
+    private final Handler stallHandler=new Handler(Looper.getMainLooper());
+    private volatile long lastFrameElapsed;
+    private volatile boolean framesSeen;
+    private long lastRecovery;
+    private int recoveries;
+    static volatile int stallCount;
+    static volatile String stallVideoId="";
+    private final Runnable stallWatch=new Runnable() {
+        @Override public void run() {
+            checkVideoStall();
+            stallHandler.postDelayed(this,1000);
+        }
+    };
+    private final Player.Listener stallListener=new Player.Listener() {
+        @Override public void onIsPlayingChanged(boolean isPlaying) {
+            lastFrameElapsed=SystemClock.elapsedRealtime();
+        }
+        @Override public void onSurfaceSizeChanged(int width,int height) {
+            lastFrameElapsed=SystemClock.elapsedRealtime();
+        }
+        @Override public void onMediaItemTransition(MediaItem item,int reason) {
+            framesSeen=false;
+            recoveries=0;
+        }
+    };
     private Runnable sleepPauseAction;
     private long sleepDeadlineElapsed;
     private static WeakReference<PlaybackService> running = new WeakReference<>(null);
@@ -73,6 +105,12 @@ public final class PlaybackService extends MediaSessionService {
         running=new WeakReference<>(this);
         player.setHandleAudioBecomingNoisy(true);
         player.addListener(progressListener);
+        player.addListener(stallListener);
+        player.setVideoFrameMetadataListener((presentationUs,releaseNs,format,mediaFormat)->{
+            framesSeen=true;
+            lastFrameElapsed=SystemClock.elapsedRealtime();
+        });
+        stallHandler.postDelayed(stallWatch,1000);
         progressHandler.postDelayed(progressSaver,4000);
         session=new MediaSession.Builder(this,player).build();
     }
@@ -116,6 +154,11 @@ public final class PlaybackService extends MediaSessionService {
                 ? new MergingMediaSource(true,visual,sound)
                 : (visual!=null?visual:sound);
             if(result==null)return false;
+            service.framesSeen=false;
+            service.recoveries=0;
+            service.lastFrameElapsed=SystemClock.elapsedRealtime();
+            stallCount=0;
+            stallVideoId=source.videoId;
             if(source.live || seekMs<=0) service.player.setMediaSource(result); // live edge
             else service.player.setMediaSource(result,seekMs);
             service.player.prepare();
@@ -124,6 +167,23 @@ public final class PlaybackService extends MediaSessionService {
         } catch(Exception e) {
             return false;
         }
+    }
+
+    private void checkVideoStall() {
+        if(player==null || !player.isPlaying() || player.getPlaybackState()!=Player.STATE_READY)return;
+        // Only when a video track is on screen and frames were flowing before.
+        if(!framesSeen || player.getSurfaceSize().getWidth()<=0)return;
+        if(!player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_VIDEO))return;
+        long now=SystemClock.elapsedRealtime();
+        if(now-lastFrameElapsed<3000 || now-lastRecovery<8000 || recoveries>=3)return;
+        lastRecovery=now;
+        lastFrameElapsed=now;
+        recoveries++;
+        MediaItem item=player.getCurrentMediaItem();
+        stallVideoId=item==null||item.mediaId==null?"":item.mediaId;
+        stallCount++;
+        if(player.isCurrentMediaItemLive()) player.seekToDefaultPosition();
+        else player.seekTo(player.getCurrentPosition());
     }
 
     private static boolean notEmpty(String value) {
@@ -217,6 +277,7 @@ public final class PlaybackService extends MediaSessionService {
 
     @Override public void onDestroy() {
         progressHandler.removeCallbacks(progressSaver);
+        stallHandler.removeCallbacks(stallWatch);
         savePlaybackPosition();
         cancelSleepTimerInternal();
         running.clear();
