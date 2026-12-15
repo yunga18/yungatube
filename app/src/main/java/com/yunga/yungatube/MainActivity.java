@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
         drawLayout();
         changeTab("Inicio");
         openIncoming(getIntent());
+        Updater.autoCheck(this);
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
@@ -753,7 +754,8 @@ public final class MainActivity extends Activity {
             "Privacidad y limitaciones",
             "Tema: "+themeLabel(Ui.themeMode(this)),
             "Saltar patrocinios (SponsorBlock): "+(Prefs.sponsorBlock(this)?"Activado":"Desactivado"),
-            "Reproducción automática: "+(Prefs.autoplay(this)?"Activada":"Desactivada")
+            "Reproducción automática: "+(Prefs.autoplay(this)?"Activada":"Desactivada"),
+            "⟳ Buscar actualizaciones (versión "+Ui.version(this)+")"
         };
         new AlertDialog.Builder(this).setTitle("Configuración")
             .setItems(actions,(d,which)->{
@@ -766,7 +768,8 @@ public final class MainActivity extends Activity {
                 else if(which==3)privacy();
                 else if(which==4)themePicker();
                 else if(which==5){Prefs.toggleSponsorBlock(this);settings();}
-                else {Prefs.toggleAutoplay(this);settings();}
+                else if(which==6){Prefs.toggleAutoplay(this);settings();}
+                else Updater.check(this,true);
             }).setNegativeButton("Cerrar",null).show();
     }
 
@@ -861,6 +864,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         mini.onResume();
+        Updater.resumePending(this);
         // Re-render with fresh local progress; the network feed comes from cache
         // so the list (and scroll position) is kept after closing a video.
         // The first resume follows onCreate, which already started loading.

@@ -28,7 +28,7 @@ android {
         targetSdk 35
         // Every CI build gets a higher number, so each APK installs over the previous one.
         versionCode 1000 + ((System.getenv('GITHUB_RUN_NUMBER') ?: '0') as Integer)
-        versionName '0.7.1'
+        versionName '0.8.0'
     }
 
     signingConfigs {

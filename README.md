@@ -2,6 +2,12 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.8.0: actualizar desde la app
+
+- ⚙ Configuración → «Buscar actualizaciones»: descarga la nueva versión e instala encima con un toque. La app también lo revisa sola al abrirse (cada 6 h).
+- La primera vez Android pide permitir que YungaTube instale sus actualizaciones; después solo hay que confirmar «Actualizar».
+- Cada compilación firmada se publica en GitHub Releases (`build-N`); la app comprueba la huella SHA-256 del APK y Android verifica que la firma sea la misma.
+
 ## Novedades v0.7.1
 
 - Búsqueda, temas del inicio y Shorts cargan más resultados sin fin al desplazarte (página 2, 3…), como en YouTube.

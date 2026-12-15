@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # write: publish each signed build as a GitHub release for in-app updates.
+  contents: write
 
 jobs:
   build:
@@ -117,3 +118,25 @@ jobs:
           name: YungaTube-firma-estable
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      # The app's "Buscar actualizaciones" reads the latest release, so every
+      # signed build is published as release build-N (versionCode 1000+N).
+      - name: Publicar versión para actualizar desde la app
+        if: steps.signing.outputs.ready == 'yes' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          APK="YungaTube-${VERSION}-build${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          awk '/^## Novedades/{n++} n==1' README.md > notes.md
+          [ -s notes.md ] || echo "YungaTube ${VERSION}" > notes.md
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" \
+            --title "YungaTube ${VERSION} (build ${GITHUB_RUN_NUMBER})" --notes-file notes.md --latest
+          # Keep only the 5 newest builds.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^build-' | tail -n +6 \
+            | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
