@@ -14,19 +14,60 @@ import org.json.JSONObject;
 
 final class Ui {
     /** Page background. */
-    static final int BG = Color.WHITE;
-    /** Light surfaces: chips, search box, description. */
-    static final int PANEL = Color.rgb(242,242,242);
-    static final int SOFT = Color.rgb(229,229,229);
+    static int BG;
+    /** Raised surfaces: chips, search box, description. */
+    static int PANEL;
+    static int SOFT;
     /** Primary text (historical name). */
-    static final int WHITE = Color.rgb(15,15,15);
-    static final int MUTED = Color.rgb(96,96,96);
+    static int WHITE;
+    static int MUTED;
+    /** Text drawn on a primary-coloured (WHITE) background. */
+    static int ON;
+    static int DIVIDER;
+    static boolean dark;
     /** YungaTube green accent (historical name). */
     static final int RED = Color.rgb(22,163,74);
     static final int LIVE = Color.rgb(204,0,0);
-    static final int DIVIDER = Color.rgb(230,230,230);
+
+    static { palette(false); }
 
     private Ui() {}
+
+    private static void palette(boolean night) {
+        dark = night;
+        BG = night ? Color.rgb(15,15,15) : Color.WHITE;
+        PANEL = night ? Color.rgb(39,39,39) : Color.rgb(242,242,242);
+        SOFT = night ? Color.rgb(63,63,63) : Color.rgb(229,229,229);
+        WHITE = night ? Color.rgb(241,241,241) : Color.rgb(15,15,15);
+        MUTED = night ? Color.rgb(170,170,170) : Color.rgb(96,96,96);
+        DIVIDER = night ? Color.rgb(48,48,48) : Color.rgb(230,230,230);
+        ON = BG;
+    }
+
+    /** "system", "light" or "dark", chosen in Configuración. */
+    static String themeMode(Context c) {
+        return c.getSharedPreferences(Api.PREFS,0).getString("theme","system");
+    }
+
+    static void setThemeMode(Context c, String mode) {
+        c.getSharedPreferences(Api.PREFS,0).edit().putString("theme",mode).apply();
+    }
+
+    /** Must run before super.onCreate so dialogs follow the same light/dark theme. */
+    static void theme(Activity a) {
+        String mode = themeMode(a);
+        boolean night = "dark".equals(mode) || ("system".equals(mode) &&
+            (a.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        palette(night);
+        a.setTheme(night ? R.style.Theme_YungaTube_Dark : R.style.Theme_YungaTube);
+    }
+
+    /** System bar flags for the current palette. */
+    static int barFlags() {
+        return dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+    }
 
     static int dp(Context c, float n) {
         return (int)(n * c.getResources().getDisplayMetrics().density + 0.5f);
@@ -73,7 +114,7 @@ final class Ui {
 
     /** Rounded chip: dark when selected, light grey otherwise. */
     static TextView pill(Context c, String message, boolean active) {
-        TextView t = text(c, message, 14, active ? Color.WHITE : WHITE, true);
+        TextView t = text(c, message, 14, active ? ON : WHITE, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c,14), dp(c,8), dp(c,14), dp(c,8));
         t.setBackground(background(active ? WHITE : PANEL, 8, c));
@@ -125,8 +166,8 @@ final class Ui {
     static void lightBars(Activity a) {
         a.getWindow().setStatusBarColor(BG);
         a.getWindow().setNavigationBarColor(BG);
-        a.getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        a.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
+        a.getWindow().getDecorView().setSystemUiVisibility(barFlags());
     }
 
     /** Installed versionName, so screens never show a stale hard-coded number. */

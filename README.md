@@ -2,6 +2,14 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.6.0: funciones tipo Premium y modo oscuro
+
+- **Saltar patrocinios (SponsorBlock):** omite automáticamente los anuncios dentro del video, la autopromoción y los recordatorios de «suscríbete». Funciona también en segundo plano y en el mini reproductor. Se puede desactivar en ⚙ Configuración. Solo se envían 4 caracteres del hash del video, no el video que ves.
+- **Gestos:** doble toque a la izquierda o derecha del video para retroceder/adelantar 10 s. En pantalla completa: desliza en el lado izquierdo para el brillo, en el derecho para el volumen, y pellizca para llenar la pantalla.
+- **Reproducción automática y cola:** al terminar un video empieza el siguiente (tu cola → la lista → el sugerido, con 5 s para cancelar). Usa «≡ Reproducir a continuación» en el menú ⋮ de cualquier video. Se desactiva en ⚙ Configuración.
+- **Subtítulos:** botón «CC» bajo el video con todas las pistas (también automáticas) y «Traducir automáticamente al español». La app recuerda tu elección.
+- **Modo oscuro:** ⚙ Configuración → Tema (según el sistema, claro u oscuro).
+
 ## Novedades v0.5.1: video que no se congela
 
 - Motor de extracción actualizado a NewPipeExtractor v0.27.1 (descifrado de firma «n» actualizado: evita que YouTube limite la velocidad y el video se quede cargando).

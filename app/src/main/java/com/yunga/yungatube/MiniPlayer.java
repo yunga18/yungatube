@@ -62,13 +62,14 @@ final class MiniPlayer {
 
     private void build(){
         card=Ui.vertical(activity);
-        card.setBackground(Ui.background(Color.WHITE,12,activity));
+        card.setBackground(Ui.background(Ui.dark?Ui.PANEL:Ui.BG,12,activity));
         card.setElevation(Ui.dp(activity,10));
         Cards.round(card,12,activity);
         FrameLayout screen=new FrameLayout(activity);
         screen.setBackgroundColor(Color.BLACK);
         video=new PlayerView(activity);
         video.setUseController(false);
+        if(video.getSubtitleView()!=null)video.getSubtitleView().setVisibility(View.GONE);
         screen.addView(video,new FrameLayout.LayoutParams(-1,-1));
         card.addView(screen,Ui.lp(activity,-1,112));
         LinearLayout strip=Ui.horizontal(activity);

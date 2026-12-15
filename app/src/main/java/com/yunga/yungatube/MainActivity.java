@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     private static final HashMap<String,Object[]> FEED_CACHE=new HashMap<>();
 
     @Override public void onCreate(Bundle state) {
+        Ui.theme(this);
         super.onCreate(state);
         Ui.lightBars(this);
         drawLayout();
@@ -126,7 +127,7 @@ public final class MainActivity extends Activity {
         });
         searchBox.addView(search,new LinearLayout.LayoutParams(0,Ui.dp(this,42),1));
         TextView go=Ui.icon(this,"⌕","Buscar ahora");
-        go.setTextColor(android.graphics.Color.WHITE);
+        go.setTextColor(Ui.ON);
         go.setBackground(Ui.oval(Ui.WHITE));
         LinearLayout.LayoutParams goLp=Ui.lp(this,42,42);
         goLp.leftMargin=Ui.dp(this,8);
@@ -610,6 +611,13 @@ public final class MainActivity extends Activity {
             labels.add("◉ Ir al canal");
             actions.add(()->ChannelActivity.open(this,video));
         }
+        if(PlaybackService.nowPlayingJson!=null){
+            labels.add("≡ Reproducir a continuación");
+            actions.add(()->{
+                PlaybackService.addUpNext(video);
+                toast("Se reproducirá cuando termine el video actual");
+            });
+        }
         labels.add("↗ Compartir");
         actions.add(()->{
             Intent send=new Intent(Intent.ACTION_SEND);
@@ -651,7 +659,10 @@ public final class MainActivity extends Activity {
             "Ventana flotante automática: "+(
                 getSharedPreferences(Api.PREFS,0).getBoolean("auto_pip",true)?"Activada":"Desactivada"),
             "Información de versión y funciones",
-            "Privacidad y limitaciones"
+            "Privacidad y limitaciones",
+            "Tema: "+themeLabel(Ui.themeMode(this)),
+            "Saltar patrocinios (SponsorBlock): "+(Prefs.sponsorBlock(this)?"Activado":"Desactivado"),
+            "Reproducción automática: "+(Prefs.autoplay(this)?"Activada":"Desactivada")
         };
         new AlertDialog.Builder(this).setTitle("Configuración")
             .setItems(actions,(d,which)->{
@@ -661,8 +672,29 @@ public final class MainActivity extends Activity {
                     getSharedPreferences(Api.PREFS,0).edit().putBoolean("auto_pip",!prior).apply();
                     settings();
                 } else if(which==2)showVersionInfo();
-                else privacy();
+                else if(which==3)privacy();
+                else if(which==4)themePicker();
+                else if(which==5){Prefs.toggleSponsorBlock(this);settings();}
+                else {Prefs.toggleAutoplay(this);settings();}
             }).setNegativeButton("Cerrar",null).show();
+    }
+
+    private static String themeLabel(String mode){
+        return "dark".equals(mode)?"Oscuro":("light".equals(mode)?"Claro":"Según el sistema");
+    }
+
+    private void themePicker(){
+        String[] modes={"system","light","dark"};
+        String[] labels={"Según el sistema","Claro","Oscuro"};
+        int current=java.util.Arrays.asList(modes).indexOf(Ui.themeMode(this));
+        new AlertDialog.Builder(this).setTitle("Tema")
+            .setSingleChoiceItems(labels,Math.max(0,current),(d,which)->{
+                d.dismiss();
+                if(!modes[which].equals(Ui.themeMode(this))){
+                    Ui.setThemeMode(this,modes[which]);
+                    recreate();
+                }
+            }).setNegativeButton("Cancelar",null).show();
     }
 
     private void showVersionInfo() {

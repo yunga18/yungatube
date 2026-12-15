@@ -15,6 +15,10 @@ import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.MergingMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.source.SingleSampleMediaSource;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -84,6 +88,19 @@ public final class PlaybackService extends MediaSessionService {
             recoveries=0;
         }
     };
+    /** SponsorBlock segments of {@link #segmentsVideoId}, checked several times a second. */
+    private static volatile List<long[]> segments=new ArrayList<>();
+    private static volatile String segmentsVideoId="";
+    private final boolean[] skippedOnce=new boolean[64];
+    private String skippedFor="";
+    private final Runnable segmentWatch=new Runnable() {
+        @Override public void run() {
+            skipSegments();
+            stallHandler.postDelayed(this,300);
+        }
+    };
+    /** "Reproducir a continuación" queue, played before autoplay suggestions. */
+    private static final JSONArray UP_NEXT=new JSONArray();
     private Runnable sleepPauseAction;
     private long sleepDeadlineElapsed;
     private static WeakReference<PlaybackService> running = new WeakReference<>(null);
@@ -111,6 +128,7 @@ public final class PlaybackService extends MediaSessionService {
             lastFrameElapsed=SystemClock.elapsedRealtime();
         });
         stallHandler.postDelayed(stallWatch,1000);
+        stallHandler.postDelayed(segmentWatch,300);
         progressHandler.postDelayed(progressSaver,4000);
         session=new MediaSession.Builder(this,player).build();
     }
@@ -123,6 +141,8 @@ public final class PlaybackService extends MediaSessionService {
     static final class Source {
         String videoId="", title="", author="";
         String videoUrl, videoManifest, audioUrl, audioManifest;
+        /** Optional WebVTT subtitles shown over the video. */
+        String subtitleUrl, subtitleLanguage, subtitleLabel;
         boolean hls, live;
     }
 
@@ -150,10 +170,30 @@ public final class PlaybackService extends MediaSessionService {
                 if(visual==null) item.setMediaId(source.videoId).setMediaMetadata(metadata);
                 sound=service.build(item.build(),source.audioUrl,source.audioManifest,false);
             }
-            MediaSource result=visual!=null && sound!=null
-                ? new MergingMediaSource(true,visual,sound)
-                : (visual!=null?visual:sound);
-            if(result==null)return false;
+            List<MediaSource> parts=new ArrayList<>();
+            if(visual!=null) parts.add(visual);
+            if(sound!=null) parts.add(sound);
+            if(parts.isEmpty())return false;
+            if(notEmpty(source.subtitleUrl) && !source.live) {
+                MediaItem.SubtitleConfiguration text=new MediaItem.SubtitleConfiguration.Builder(
+                        Uri.parse(source.subtitleUrl))
+                    .setMimeType(MimeTypes.TEXT_VTT)
+                    .setLanguage(source.subtitleLanguage)
+                    .setLabel(source.subtitleLabel)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build();
+                parts.add(new SingleSampleMediaSource.Factory(new DefaultHttpDataSource.Factory()
+                        .setUserAgent(YoutubeDataSource.USER_AGENT)
+                        .setAllowCrossProtocolRedirects(true))
+                    .createMediaSource(text,C.TIME_UNSET));
+            }
+            service.player.setTrackSelectionParameters(service.player.getTrackSelectionParameters()
+                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,!notEmpty(source.subtitleUrl))
+                .setPreferredTextLanguage(notEmpty(source.subtitleLanguage)?source.subtitleLanguage:null)
+                .setSelectUndeterminedTextLanguage(true)
+                .build());
+            MediaSource result=parts.size()==1 ? parts.get(0)
+                : new MergingMediaSource(true,parts.toArray(new MediaSource[0]));
             service.framesSeen=false;
             service.recoveries=0;
             service.lastFrameElapsed=SystemClock.elapsedRealtime();
@@ -168,6 +208,55 @@ public final class PlaybackService extends MediaSessionService {
             return false;
         }
     }
+
+    static void setSegments(String videoId,List<long[]> list) {
+        segments=list==null?new ArrayList<>():list;
+        segmentsVideoId=videoId==null?"":videoId;
+    }
+
+    /** Jumps over sponsor segments once each; seeking back into one plays it. */
+    private void skipSegments() {
+        if(player==null || !player.isPlaying() || player.isCurrentMediaItemLive())return;
+        MediaItem item=player.getCurrentMediaItem();
+        String current=item==null||item.mediaId==null?"":item.mediaId;
+        if(current.isEmpty() || !current.equals(segmentsVideoId))return;
+        if(!current.equals(skippedFor)) {
+            skippedFor=current;
+            java.util.Arrays.fill(skippedOnce,false);
+        }
+        long position=player.getCurrentPosition();
+        List<long[]> list=segments;
+        for(int i=0;i<list.size() && i<skippedOnce.length;i++) {
+            long[] range=list.get(i);
+            if(position>=range[0] && position<range[1]-500) {
+                if(skippedOnce[i])return;
+                skippedOnce[i]=true;
+                long duration=player.getDuration();
+                if(duration>0 && range[1]>=duration-1000) player.seekTo(Math.max(0,duration-200));
+                else player.seekTo(range[1]);
+                android.widget.Toast.makeText(this,"Patrocinio omitido",
+                    android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+    }
+
+    static synchronized void addUpNext(JSONObject video) {
+        if(video!=null && UP_NEXT.length()<200) UP_NEXT.put(Store.small(video));
+    }
+
+    static synchronized JSONObject peekUpNext() {
+        return UP_NEXT.length()==0?null:UP_NEXT.optJSONObject(0);
+    }
+
+    static synchronized JSONObject pollUpNext() {
+        if(UP_NEXT.length()==0)return null;
+        JSONObject first=UP_NEXT.optJSONObject(0);
+        UP_NEXT.remove(0);
+        return first;
+    }
+
+    static synchronized int upNextSize() { return UP_NEXT.length(); }
 
     private void checkVideoStall() {
         if(player==null || !player.isPlaying() || player.getPlaybackState()!=Player.STATE_READY)return;
@@ -278,6 +367,7 @@ public final class PlaybackService extends MediaSessionService {
     @Override public void onDestroy() {
         progressHandler.removeCallbacks(progressSaver);
         stallHandler.removeCallbacks(stallWatch);
+        stallHandler.removeCallbacks(segmentWatch);
         savePlaybackPosition();
         cancelSleepTimerInternal();
         running.clear();

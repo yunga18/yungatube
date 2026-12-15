@@ -17,8 +17,12 @@ import android.os.Looper;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Rational;
+import android.media.AudioManager;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.EditText;
@@ -34,6 +38,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.util.ArrayList;
@@ -41,6 +46,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,6 +86,16 @@ public final class PlayerActivity extends Activity {
     /** When the current load started waiting, for the stuck-loading watchdog. */
     private long bufferingSince=0;
     private int handledStalls=0;
+    /** Subtitles offered by the current video, and the one being shown (null = off). */
+    private JSONArray captions=new JSONArray();
+    private JSONObject chosenCaption;
+    private TextView ccButton, indicator;
+    /** First suggested video, played automatically at the end when enabled. */
+    private JSONObject firstRelated;
+    private Runnable countdown;
+    private GestureDetector taps;
+    private ScaleGestureDetector pinch;
+    private float brightness=-1f, volumeLevel=0f;
 
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<StreamOption> options=new ArrayList<>();
@@ -114,11 +130,12 @@ public final class PlayerActivity extends Activity {
         @Override public void onPlaybackStateChanged(int state) {
             if(state==Player.STATE_READY || state==Player.STATE_ENDED)
                 status.setVisibility(View.GONE);
-            if(state==Player.STATE_ENDED)runOnUiThread(()->playQueued(queueIndex+1));
+            if(state==Player.STATE_ENDED)runOnUiThread(PlayerActivity.this::onEnded);
         }
     };
 
     @Override public void onCreate(Bundle state) {
+        Ui.theme(this);
         super.onCreate(state);
         try {video=new JSONObject(getIntent().getStringExtra("video"));}
         catch(Exception e){video=new JSONObject();}
@@ -139,6 +156,7 @@ public final class PlayerActivity extends Activity {
         if(!offline)loadVideo();
         else {
             status.setText("Abriendo archivo descargado...");
+            fetchSegments();
             ready=true;
             startSourceWhenReady();
         }
@@ -152,35 +170,65 @@ public final class PlayerActivity extends Activity {
         setContentView(root);
         Ui.insets(this,root);
 
+        taps=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
+            @Override public boolean onDoubleTap(MotionEvent e){ return doubleTapSeek(e.getX()); }
+        });
+        pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            private float total=1f;
+            @Override public boolean onScaleBegin(ScaleGestureDetector d){ total=1f; return true; }
+            @Override public boolean onScale(ScaleGestureDetector d){ total*=d.getScaleFactor(); return true; }
+            @Override public void onScaleEnd(ScaleGestureDetector d){
+                if(total>1.08f)zoom(true);
+                else if(total<0.92f)zoom(false);
+            }
+        });
         viewport=new FrameLayout(this){
-            private float downX, downY;
-            private boolean dragging=false;
+            private float downX, downY, lastY;
+            /** 0 none, 1 drag to minimize, 2 brightness, 3 volume. */
+            private int mode=0;
             private final int slop=ViewConfiguration.get(PlayerActivity.this).getScaledTouchSlop();
+            @Override public boolean dispatchTouchEvent(MotionEvent e){
+                taps.onTouchEvent(e);
+                if(isWide())pinch.onTouchEvent(e);
+                return super.dispatchTouchEvent(e);
+            }
             @Override public boolean onInterceptTouchEvent(MotionEvent e){
-                if(!canMinimize())return false;
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
-                        downX=e.getRawX();downY=e.getRawY();dragging=false;
+                        downX=e.getRawX();downY=lastY=e.getRawY();mode=0;
                         return false;
-                    case MotionEvent.ACTION_MOVE:
+                    case MotionEvent.ACTION_MOVE:{
+                        if(e.getPointerCount()>1 || pinch.isInProgress())return false;
                         float dx=e.getRawX()-downX, dy=e.getRawY()-downY;
-                        if(dy>slop*2 && dy>Math.abs(dx)*1.5f){
-                            dragging=true;
+                        if(Math.abs(dy)<slop*2 || Math.abs(dy)<Math.abs(dx)*1.5f)return false;
+                        if(isWide()){
+                            // Full screen: left half = brightness, right half = volume.
+                            mode=e.getX()<getWidth()/2f?2:3;
+                            startAdjust(mode);
+                            lastY=e.getRawY();
+                            return true;
+                        }
+                        if(dy>0 && canMinimize()){
+                            mode=1;
                             beginMinimize();
                             return true;
                         }
+                    }
                 }
                 return false;
             }
             @Override public boolean onTouchEvent(MotionEvent e){
-                if(!dragging)return super.onTouchEvent(e);
-                float dy=e.getRawY()-downY;
+                if(mode==0)return super.onTouchEvent(e);
+                float y=e.getRawY();
                 switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_MOVE: dragMinimize(dy); return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if(mode==1)dragMinimize(y-downY);
+                        else{adjust(mode,(lastY-y)/Math.max(1,getHeight()));lastY=y;}
+                        return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        dragging=false;
-                        endMinimize(dragProgress(dy)>0.3f);
+                        if(mode==1)endMinimize(dragProgress(y-downY)>0.3f);
+                        mode=0;
                         return true;
                 }
                 return true;
@@ -202,6 +250,12 @@ public final class PlayerActivity extends Activity {
         status.setPadding(Ui.dp(this,20),0,Ui.dp(this,20),0);
         status.setBackgroundColor(0x99000000);
         viewport.addView(status,new FrameLayout.LayoutParams(-1,-1));
+        indicator=Ui.text(this,"",16,Color.WHITE,true);
+        indicator.setGravity(Gravity.CENTER);
+        indicator.setPadding(Ui.dp(this,16),Ui.dp(this,10),Ui.dp(this,16),Ui.dp(this,10));
+        indicator.setBackground(Ui.background(0xAA000000,24,this));
+        indicator.setVisibility(View.GONE);
+        viewport.addView(indicator,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         TextView back=Ui.text(this,"⌄",26,Color.WHITE,true);
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Minimizar reproductor");
@@ -299,6 +353,8 @@ public final class PlayerActivity extends Activity {
         qualityButton=addAction(actions,"⚙ Calidad",v->qualityPicker());
         speedButton=addAction(actions,speedLabel(savedSpeed()),v->speedPicker());
         addAction(actions,"♫ Solo audio",v->playAudioOnly());
+        ccButton=addAction(actions,"CC Subtítulos",v->captionPicker());
+        ccButton.setVisibility(View.GONE);
         addAction(actions,"▣ Flotante",v->enterPip());
         TextView tools=addAction(actions,"☰ Funciones",v->showToolsDialog());
         tools.setContentDescription("Abrir todas las funciones y temporizador");
@@ -311,7 +367,7 @@ public final class PlayerActivity extends Activity {
         nextUp=Ui.text(this,"",13,Ui.WHITE,true);
         nextUp.setPadding(Ui.dp(this,12),Ui.dp(this,4),Ui.dp(this,12),Ui.dp(this,10));
         nextUp.setVisibility(View.GONE);
-        nextUp.setOnClickListener(v->playQueued(queueIndex+1));
+        nextUp.setOnClickListener(v->playNext());
         details.addView(nextUp);
         suggestions=Ui.vertical(this);
         details.addView(suggestions);
@@ -360,10 +416,7 @@ public final class PlayerActivity extends Activity {
         likeButton.setVisibility(likes>0?View.VISIBLE:View.GONE);
         downloadButton.setVisibility(live?View.GONE:View.VISIBLE);
         speedButton.setVisibility(live?View.GONE:View.VISIBLE);
-        JSONObject following=queue==null?null:queue.optJSONObject(queueIndex+1);
-        nextUp.setVisibility(following==null?View.GONE:View.VISIBLE);
-        if(following!=null)nextUp.setText("▶ Siguiente en la lista ("+(queueIndex+2)+"/"+
-            queue.length()+"): "+following.optString("title","Video"));
+        refreshNextUp();
         refreshSaved();
     }
 
@@ -378,7 +431,7 @@ public final class PlayerActivity extends Activity {
         laterButton.setText(Store.inWatchLater(this,id)?"✓ En Ver después":"◷ Ver después");
         boolean subscribed=Store.subscribed(this,video.optString("authorId",""));
         followButton.setText(subscribed?"Suscrito":"Suscribirse");
-        followButton.setTextColor(subscribed?Ui.WHITE:Color.WHITE);
+        followButton.setTextColor(subscribed?Ui.WHITE:Ui.ON);
         followButton.setBackground(Ui.background(subscribed?Ui.PANEL:Ui.WHITE,18,this));
     }
 
@@ -417,6 +470,24 @@ public final class PlayerActivity extends Activity {
     private void showInfo(JSONObject info,String host){
         video=info;
         live=Ui.live(info);
+        captions=new JSONArray();
+        JSONArray found=info.optJSONArray("captions");
+        if(found!=null)for(int i=0;i<found.length();i++){
+            JSONObject c=found.optJSONObject(i);
+            if(c==null)continue;
+            String url=c.optString("url","");
+            if(url.startsWith("/") && !"direct".equals(host))url=host+url;
+            if(!url.startsWith("https://"))continue;
+            try{
+                JSONObject copy=new JSONObject(c.toString());
+                copy.put("url",url);
+                copy.put("translatable","direct".equals(host) && url.contains("/api/timedtext"));
+                captions.put(copy);
+            }catch(Exception ignored){}
+        }
+        chosenCaption=live?null:pickCaption();
+        refreshCaptionButton();
+        fetchSegments();
         fillDetails();
         Store.visited(this,video);
         showRelated(info.optJSONArray("recommendedVideos"));
@@ -631,6 +702,7 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override protected void onStop(){
+        cancelCountdown();
         if(controller!=null && !live && controller.getPlaybackState()!=Player.STATE_ENDED) {
             MediaItem current=controller.getCurrentMediaItem();
             if(current!=null && id.equals(current.mediaId)) {
@@ -690,6 +762,11 @@ public final class PlayerActivity extends Activity {
         source.videoManifest=stream.videoManifest;
         source.audioUrl=stream.audioUrl;
         source.audioManifest=stream.audioManifest;
+        if(chosenCaption!=null && !live){
+            source.subtitleUrl=chosenCaption.optString("url");
+            source.subtitleLanguage=chosenCaption.optString("languageCode","");
+            source.subtitleLabel=chosenCaption.optString("label","");
+        }
         if(!PlaybackService.play(source,seek)){
             if(stream.videoUrl!=null && !DASH.equals(stream.kind))
                 playUri(Uri.parse(stream.videoUrl),source.hls?"application/x-mpegURL":null,seek);
@@ -883,7 +960,7 @@ public final class PlayerActivity extends Activity {
                 seconds/3600,(seconds%3600)/60,seconds%60) :
             String.format(java.util.Locale.US,"%02d:%02d",seconds/60,seconds%60);
         sleepButton.setText("☾ Pausa en "+countdown);
-        sleepButton.setTextColor(Color.WHITE);
+        sleepButton.setTextColor(Ui.ON);
         sleepButton.setBackground(Ui.background(Ui.WHITE,18,this));
     }
 
@@ -940,9 +1017,11 @@ public final class PlayerActivity extends Activity {
             suggestions.addView(none);
             return;
         }
+        firstRelated=null;
         for(int i=0;i<Math.min(items.length(),20);i++){
             JSONObject next=items.optJSONObject(i);
             if(next==null || Ui.id(next).isEmpty())continue;
+            if(firstRelated==null && !Ui.live(next))firstRelated=next;
             suggestions.addView(Cards.compact(this,next,()->openVideo(next),()->relatedMenu(next)));
         }
     }
@@ -952,9 +1031,15 @@ public final class PlayerActivity extends Activity {
         boolean later=Store.inWatchLater(this,vid);
         new AlertDialog.Builder(this).setTitle(next.optString("title","Video"))
             .setItems(new String[]{"▶ Reproducir",
-                    later?"✓ Quitar de Ver después":"◷ Ver después","◉ Ir al canal","↗ Compartir"},
+                    later?"✓ Quitar de Ver después":"◷ Ver después","◉ Ir al canal","↗ Compartir",
+                    "≡ Reproducir a continuación"},
                 (d,which)->{
                     if(which==0)openVideo(next);
+                    else if(which==4){
+                        PlaybackService.addUpNext(next);
+                        toast("Se reproducirá a continuación");
+                        refreshNextUp();
+                    }
                     else if(which==1){
                         boolean added=Store.toggleWatchLater(this,next);
                         toast(added?"Agregado a Ver después":"Quitado de Ver después");
@@ -983,6 +1068,235 @@ public final class PlayerActivity extends Activity {
         startActivity(intent);
         finish();
         overridePendingTransition(0,0);
+    }
+
+    // ------------------------------------------- what plays when this one ends
+
+    private JSONObject upcoming(){
+        JSONObject up=PlaybackService.peekUpNext();
+        if(up!=null)return up;
+        if(queue!=null && queueIndex+1<queue.length())return queue.optJSONObject(queueIndex+1);
+        return Prefs.autoplay(this) && !live ? firstRelated : null;
+    }
+
+    private void refreshNextUp(){
+        if(nextUp==null)return;
+        JSONObject next=upcoming();
+        nextUp.setVisibility(next==null?View.GONE:View.VISIBLE);
+        if(next==null)return;
+        String where=PlaybackService.peekUpNext()!=null
+            ? "En tu cola ("+PlaybackService.upNextSize()+")"
+            : (queue!=null && queueIndex+1<queue.length()
+                ? "Siguiente en la lista ("+(queueIndex+2)+"/"+queue.length()+")"
+                : "A continuación (automático)");
+        nextUp.setText("▶ "+where+": "+next.optString("title","Video"));
+    }
+
+    private void onEnded(){
+        if(isFinishing() || live)return;
+        if(PlaybackService.peekUpNext()!=null || (queue!=null && queueIndex+1<queue.length())){
+            playNext();
+            return;
+        }
+        if(Prefs.autoplay(this) && firstRelated!=null)startCountdown(firstRelated,5);
+    }
+
+    /** Your queue first, then the playlist, then the suggested video. */
+    private void playNext(){
+        cancelCountdown();
+        JSONObject up=PlaybackService.pollUpNext();
+        if(up!=null){openVideo(up);return;}
+        if(queue!=null && queueIndex+1<queue.length()){playQueued(queueIndex+1);return;}
+        if(firstRelated!=null)openVideo(firstRelated);
+    }
+
+    private void startCountdown(JSONObject next,int seconds){
+        cancelCountdown();
+        final int[] left={seconds};
+        countdown=new Runnable(){
+            @Override public void run(){
+                if(isFinishing())return;
+                if(left[0]<=0){countdown=null;openVideo(next);return;}
+                status.setText("A continuación en "+left[0]+" s\n"+next.optString("title","Video")+
+                    "\n\nToca para cancelar");
+                status.setVisibility(View.VISIBLE);
+                left[0]--;
+                sleepUiHandler.postDelayed(this,1000);
+            }
+        };
+        status.setOnClickListener(v->{
+            cancelCountdown();
+            status.setVisibility(View.GONE);
+        });
+        countdown.run();
+    }
+
+    private void cancelCountdown(){
+        if(countdown!=null){sleepUiHandler.removeCallbacks(countdown);countdown=null;}
+        status.setOnClickListener(null);
+        status.setClickable(false);
+    }
+
+    // ------------------------------------------------------------- subtitles
+
+    /** The subtitle track matching the saved preference, or null. */
+    private JSONObject pickCaption(){
+        String pref=Prefs.captions(this);
+        if(pref.isEmpty() || captions.length()==0)return null;
+        boolean translate="es-auto".equals(pref);
+        String lang=translate?"es":pref;
+        JSONObject exact=null, auto=null;
+        for(int i=0;i<captions.length();i++){
+            JSONObject c=captions.optJSONObject(i);
+            String code=c.optString("languageCode","");
+            if(!(code.equals(lang) || code.startsWith(lang+"-")))continue;
+            if(!c.optBoolean("auto",false)){exact=c;break;}
+            if(auto==null)auto=c;
+        }
+        if(exact!=null)return exact;
+        if(auto!=null)return auto;
+        if(translate)return translated("es","Español (traducción automática)");
+        return null;
+    }
+
+    /** YouTube can translate any track: the original (non-automatic) one works best. */
+    private JSONObject translated(String lang,String label){
+        JSONObject base=null;
+        for(int i=0;i<captions.length();i++){
+            JSONObject c=captions.optJSONObject(i);
+            if(!c.optBoolean("translatable",false))continue;
+            if(base==null || (base.optBoolean("auto",false) && !c.optBoolean("auto",false)))base=c;
+        }
+        if(base==null)return null;
+        try{
+            JSONObject t=new JSONObject();
+            t.put("url",base.optString("url").replaceAll("&tlang=[^&]*","")+"&tlang="+lang);
+            t.put("languageCode",lang);
+            t.put("label",label);
+            return t;
+        }catch(Exception e){return null;}
+    }
+
+    private void refreshCaptionButton(){
+        if(ccButton==null)return;
+        ccButton.setVisibility(live || captions.length()==0?View.GONE:View.VISIBLE);
+        ccButton.setText(chosenCaption==null?"CC Subtítulos":"CC "+chosenCaption.optString("label"));
+    }
+
+    private void captionPicker(){
+        if(captions.length()==0){toast("Este video no tiene subtítulos");return;}
+        List<String> labels=new ArrayList<>();
+        List<String> values=new ArrayList<>();
+        List<JSONObject> tracks=new ArrayList<>();
+        labels.add("Desactivados");values.add("");tracks.add(null);
+        for(int i=0;i<captions.length();i++){
+            JSONObject c=captions.optJSONObject(i);
+            labels.add(c.optString("label",c.optString("languageCode")));
+            values.add(c.optString("languageCode",""));
+            tracks.add(c);
+        }
+        JSONObject spanish=translated("es","Español (traducción automática)");
+        if(spanish!=null){
+            labels.add("Traducir automáticamente al español");
+            values.add("es-auto");
+            tracks.add(spanish);
+        }
+        int current=0;
+        if(chosenCaption!=null)for(int i=1;i<tracks.size();i++)
+            if(chosenCaption.optString("url").equals(tracks.get(i).optString("url")))current=i;
+        new AlertDialog.Builder(this).setTitle("Subtítulos")
+            .setSingleChoiceItems(labels.toArray(new String[0]),current,(d,which)->{
+                d.dismiss();
+                Prefs.setCaptions(this,values.get(which));
+                chosenCaption=tracks.get(which);
+                refreshCaptionButton();
+                if(!options.isEmpty() && controller!=null)
+                    playOption(options.get(position),Math.max(0,controller.getCurrentPosition()));
+            }).setNegativeButton("Cancelar",null).show();
+    }
+
+    // ------------------------------------------------------------ SponsorBlock
+
+    private void fetchSegments(){
+        PlaybackService.setSegments(id,null);
+        if(live || !Prefs.sponsorBlock(this))return;
+        final String videoId=id;
+        worker.execute(()->{
+            try{PlaybackService.setSegments(videoId,SponsorBlock.segments(videoId));}
+            catch(Exception ignored){/* playback works without it */}
+        });
+    }
+
+    // ---------------------------------------------------------------- gestures
+
+    private boolean isWide(){
+        if(Build.VERSION.SDK_INT>=26 && isInPictureInPictureMode())return false;
+        return getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    /** Double tap on the left or right side jumps 10 seconds, like on YouTube. */
+    private boolean doubleTapSeek(float x){
+        if(controller==null || live || minimizing)return false;
+        float w=viewport.getWidth();
+        long step;
+        if(x<w*0.4f)step=-10_000;
+        else if(x>w*0.6f)step=10_000;
+        else return false;
+        long duration=controller.getDuration();
+        long target=Math.max(0,controller.getCurrentPosition()+step);
+        if(duration>0)target=Math.min(target,duration-500);
+        controller.seekTo(target);
+        showIndicator(step<0?"⏪  10 s":"10 s  ⏩");
+        viewport.postDelayed(playerView::hideController,250);
+        return true;
+    }
+
+    private void zoom(boolean fill){
+        playerView.setResizeMode(fill?AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            :AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        showIndicator(fill?"Ampliado a pantalla completa":"Tamaño original");
+    }
+
+    private void startAdjust(int mode){
+        if(mode==2){
+            brightness=getWindow().getAttributes().screenBrightness;
+            if(brightness<0){
+                try{
+                    brightness=android.provider.Settings.System.getInt(getContentResolver(),
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS)/255f;
+                }catch(Exception e){brightness=0.5f;}
+            }
+        }else{
+            AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+            int max=Math.max(1,audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            volumeLevel=audio.getStreamVolume(AudioManager.STREAM_MUSIC)/(float)max;
+        }
+    }
+
+    /** Swipe up/down in full screen: left side brightness, right side volume. */
+    private void adjust(int mode,float delta){
+        if(mode==2){
+            brightness=Math.max(0.01f,Math.min(1f,brightness+delta*1.3f));
+            WindowManager.LayoutParams lp=getWindow().getAttributes();
+            lp.screenBrightness=brightness;
+            getWindow().setAttributes(lp);
+            showIndicator("☀  "+Math.round(brightness*100)+" %");
+        }else{
+            AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+            int max=Math.max(1,audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            volumeLevel=Math.max(0f,Math.min(1f,volumeLevel+delta*1.3f));
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC,Math.round(volumeLevel*max),0);
+            showIndicator((volumeLevel<=0?"🔇":"🔊")+"  "+Math.round(volumeLevel*100)+" %");
+        }
+    }
+
+    private final Runnable hideIndicator=()->{ if(indicator!=null)indicator.setVisibility(View.GONE); };
+
+    private void showIndicator(String text){
+        indicator.setText(text);
+        indicator.setVisibility(View.VISIBLE);
+        indicator.removeCallbacks(hideIndicator);
+        indicator.postDelayed(hideIndicator,800);
     }
 
     // ------------------------------------------------- drag down to minimize
@@ -1117,10 +1431,15 @@ public final class PlayerActivity extends Activity {
         viewport.setLayoutParams(new LinearLayout.LayoutParams(-1,
             wide?-1:portraitVideoHeight()));
         playerView.setFullscreenButtonState(wide);
+        if(!wide){
+            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            WindowManager.LayoutParams lp=getWindow().getAttributes();
+            if(lp.screenBrightness>=0){lp.screenBrightness=-1f;getWindow().setAttributes(lp);}
+        }
         getWindow().getDecorView().setSystemUiVisibility(wide?
             View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            Ui.barFlags());
     }
 
     @Override public void onBackPressed(){

@@ -61,6 +61,7 @@ public final class ChannelActivity extends Activity {
     private MiniPlayer mini;
 
     @Override public void onCreate(Bundle state){
+        Ui.theme(this);
         super.onCreate(state);
         channel=getIntent().getStringExtra("channel");
         playlist=getIntent().getStringExtra("playlist");
@@ -230,7 +231,7 @@ public final class ChannelActivity extends Activity {
     private void styleSubscribe(TextView button){
         boolean subscribed=Store.subscribed(this,info.optString("authorId",channel));
         button.setText(subscribed?"Suscrito":"Suscribirse");
-        button.setTextColor(subscribed?Ui.WHITE:Color.WHITE);
+        button.setTextColor(subscribed?Ui.WHITE:Ui.ON);
         button.setBackground(Ui.background(subscribed?Ui.PANEL:Ui.WHITE,20,this));
     }
 
@@ -333,7 +334,7 @@ public final class ChannelActivity extends Activity {
             loaded.put(item);
             final int index=loaded.length()-1;
             if(playlist==null && "shorts".equals(tab))addShort(item);
-            else list.addView(Cards.compact(this,item,()->play(index),null));
+            else list.addView(Cards.compact(this,item,()->play(index),()->menu(item)));
         }
         boolean empty=list.getChildCount()==0;
         footer.setText(empty?"No hay contenido en esta sección."
@@ -342,6 +343,23 @@ public final class ChannelActivity extends Activity {
             View child=scroll.getChildAt(0);
             if(child!=null && child.getHeight()<=scroll.getHeight()+Ui.dp(this,600))loadMore();
         });
+    }
+
+    private void menu(JSONObject item){
+        boolean later=Store.inWatchLater(this,Ui.id(item));
+        java.util.List<String> labels=new ArrayList<>();
+        labels.add(later?"✓ Quitar de Ver después":"◷ Ver después");
+        if(PlaybackService.nowPlayingJson!=null)labels.add("≡ Reproducir a continuación");
+        new android.app.AlertDialog.Builder(this).setTitle(item.optString("title","Video"))
+            .setItems(labels.toArray(new String[0]),(d,which)->{
+                if(which==0){
+                    boolean added=Store.toggleWatchLater(this,item);
+                    toast(added?"Agregado a Ver después":"Quitado de Ver después");
+                }else{
+                    PlaybackService.addUpNext(item);
+                    toast("Se reproducirá cuando termine el video actual");
+                }
+            }).show();
     }
 
     private void addShort(JSONObject item){
@@ -419,7 +437,7 @@ public final class ChannelActivity extends Activity {
         m.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,12));
         box.addView(m);
         TextView playAll=Ui.action(this,"▶  Reproducir todo");
-        playAll.setTextColor(Color.WHITE);
+        playAll.setTextColor(Ui.ON);
         playAll.setBackground(Ui.background(Ui.WHITE,20,this));
         playAll.setOnClickListener(v->play(0));
         box.addView(playAll,Ui.lp(this,-1,40));
