@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.7.1
+
+- Búsqueda, temas del inicio y Shorts cargan más resultados sin fin al desplazarte (página 2, 3…), como en YouTube.
+- TV: el reproductor ya no muestra el borde verde ni el botón ⌄; solo se ve el video.
+
 ## Novedades v0.7.0: versión para TV box y Android TV
 
 - La misma APK detecta si se ejecuta en una TV y se adapta sola; en el celular no cambia nada.

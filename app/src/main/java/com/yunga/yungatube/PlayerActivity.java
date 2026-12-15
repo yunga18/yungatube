@@ -151,7 +151,8 @@ public final class PlayerActivity extends Activity {
         }catch(Exception ignored){queue=null;}
         queueIndex=getIntent().getIntExtra("queueIndex",0);
         Ui.lightBars(this);
-        Ui.remoteFocus(this);
+        // No focus outline here: on a TV the video fills the screen and the remote
+        // is handled in dispatchKeyEvent.
         build();
         Store.visited(this,video);
         if(!offline)loadVideo();
@@ -247,6 +248,11 @@ public final class PlayerActivity extends Activity {
             ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
         viewport.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
+        if(Build.VERSION.SDK_INT>=26){
+            // Android 8+ draws a grey box on focused views; not wanted over the video.
+            viewport.setDefaultFocusHighlightEnabled(false);
+            playerView.setDefaultFocusHighlightEnabled(false);
+        }
         status=Ui.text(this,"Obteniendo video...",13,Color.WHITE,false);
         status.setGravity(Gravity.CENTER);
         status.setPadding(Ui.dp(this,20),0,Ui.dp(this,20),0);
@@ -262,6 +268,7 @@ public final class PlayerActivity extends Activity {
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Minimizar reproductor");
         back.setOnClickListener(v->minimize());
+        if(Ui.isTv(this))back.setVisibility(View.GONE);
         viewport.addView(back,new FrameLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));
 
         scroll=new ScrollView(this);

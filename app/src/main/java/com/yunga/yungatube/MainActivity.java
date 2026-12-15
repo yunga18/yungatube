@@ -47,6 +47,13 @@ public final class MainActivity extends Activity {
     private int token=0;
     private boolean resumedOnce=false;
     private MiniPlayer mini;
+    /** Infinite scroll: search-based feeds load ?page=2, 3… near the end of the list. */
+    private String pagedPath;
+    private int nextPage=2;
+    private boolean pageLoading=false, pageEnd=false;
+    private final java.util.HashSet<String> shownIds=new java.util.HashSet<>();
+    private LinearLayout shortsRow;
+    private int shortsCount=0;
     /** In-memory feed cache so returning from a video does not re-download the feed. */
     private static final long FEED_TTL_MS=10*60_000L;
     private static final HashMap<String,Object[]> FEED_CACHE=new HashMap<>();
@@ -168,6 +175,10 @@ public final class MainActivity extends Activity {
         feed=Ui.vertical(this);
         container.addView(feed);
         scroll.addView(container);
+        scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{
+            View child=scroll.getChildAt(0);
+            if(child!=null && y+scroll.getHeight()>=child.getHeight()-Ui.dp(this,900))loadMorePage();
+        });
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
 
         root.addView(Ui.divider(this),Ui.lp(this,-1,1));
@@ -275,6 +286,10 @@ public final class MainActivity extends Activity {
     }
 
     private void refresh(boolean force){
+        pagedPath=null;
+        nextPage=2;
+        pageEnd=false;
+        pageLoading=false;
         topics();
         heading.setVisibility(View.VISIBLE);
         libraryTabs.removeAllViews();
@@ -285,15 +300,18 @@ public final class MainActivity extends Activity {
                 String topic=selectedTopic;
                 if("Todo".equals(topic)){
                     load("trending",force,()->Api.get(this,"/api/v1/trending?region=EC").array());
-                }else if("En vivo".equals(topic)){
-                    load("topic:"+topic,force,()->Api.get(this,"/api/v1/search?q="+Api.encode("en vivo ahora")+"&type=video").array());
                 }else{
-                    load("topic:"+topic,force,()->Api.get(this,"/api/v1/search?q="+Api.encode(topic)+"&type=video").array());
+                    String q="En vivo".equals(topic)?"en vivo ahora":topic;
+                    pagedPath="/api/v1/search?q="+Api.encode(q)+"&type=video";
+                    final String path=pagedPath;
+                    load("topic:"+topic,force,()->Api.get(this,path).array());
                 }
                 break;
             case "Shorts":
                 heading.setText("Shorts");
-                load("shorts",force,()->Api.get(this,"/api/v1/search?q="+Api.encode("shorts español")+"&type=video").array());
+                pagedPath="/api/v1/search?q="+Api.encode("shorts español")+"&type=video";
+                final String shortsPath=pagedPath;
+                load("shorts",force,()->Api.get(this,shortsPath).array());
                 break;
             case "Seguidos":
                 heading.setText("Tus suscripciones");
@@ -317,7 +335,9 @@ public final class MainActivity extends Activity {
             case "Buscar":
                 heading.setText("Resultados: "+lastQuery);
                 String query=lastQuery;
-                load("search:"+query,force,()->Api.get(this,"/api/v1/search?q="+Api.encode(query)+"&type=video").array());
+                pagedPath="/api/v1/search?q="+Api.encode(query)+"&type=video";
+                final String searchPath=pagedPath;
+                load("search:"+query,force,()->Api.get(this,searchPath).array());
                 break;
         }
     }
@@ -464,6 +484,9 @@ public final class MainActivity extends Activity {
 
     private void cards(JSONArray items){
         feed.removeAllViews();
+        shownIds.clear();
+        shortsRow=null;
+        shortsCount=0;
         if("Inicio".equals(tab))addContinueSection();
         if("Seguidos".equals(tab))addChannelStrip();
         if(items==null || items.length()==0){
@@ -471,11 +494,13 @@ public final class MainActivity extends Activity {
                 empty("No hay videos aquí por ahora.\nPrueba otra búsqueda.");
             return;
         }
+        if(pagedPath!=null)scroll.post(this::fillScreen);
         if("Shorts".equals(tab)){shortsGrid(items);return;}
         HashMap<String,Long> resume=resumeMap();
         for(int i=0;i<Math.min(90,items.length());i++){
             JSONObject item=items.optJSONObject(i);
             if(item==null || Ui.id(item).isEmpty())continue;
+            shownIds.add(Ui.id(item));
             long at=item.optLong("resumeMs",0);
             if(at<=0 && resume.containsKey(Ui.id(item)))at=resume.get(Ui.id(item));
             addCard(item,at,"",()->play(item,null),null);
@@ -504,23 +529,69 @@ public final class MainActivity extends Activity {
             if(o.optBoolean("isShort",false) || (len>0 && len<=180))picked.add(o);
         }
         if(picked.size()<4)picked=all;
+        for(JSONObject item:picked)addShortTile(item);
+        if(feed.getChildCount()==0)empty("No encontramos Shorts para mostrar.");
+    }
+
+    private void addShortTile(JSONObject item){
+        if(!shownIds.add(Ui.id(item)))return;
         int width=getResources().getDisplayMetrics().widthPixels;
         int gap=Ui.dp(this,4);
         int cols=Ui.isTv(this)?6:2;
         int tileW=(width-gap*(cols+1))/cols;
-        LinearLayout row=null;
-        for(int i=0;i<picked.size();i++){
-            if(i%cols==0){
-                row=Ui.horizontal(this);
-                row.setPadding(gap,0,gap,gap);
-                feed.addView(row);
-            }
-            JSONObject item=picked.get(i);
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(tileW,tileW*16/9);
-            if(i%cols!=0)p.leftMargin=gap;
-            row.addView(Cards.shortTile(this,item,()->play(item,null)),p);
+        if(shortsRow==null || shortsCount%cols==0){
+            shortsRow=Ui.horizontal(this);
+            shortsRow.setPadding(gap,0,gap,gap);
+            feed.addView(shortsRow);
         }
-        if(feed.getChildCount()==0)empty("No encontramos Shorts para mostrar.");
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(tileW,tileW*16/9);
+        if(shortsCount%cols!=0)p.leftMargin=gap;
+        shortsRow.addView(Cards.shortTile(this,item,()->play(item,null)),p);
+        shortsCount++;
+    }
+
+    /** Keeps loading while the list is still too short to scroll (e.g. on a wide TV). */
+    private void fillScreen(){
+        View child=scroll.getChildAt(0);
+        if(child!=null && child.getHeight()<scroll.getHeight()+Ui.dp(this,900))loadMorePage();
+    }
+
+    /** Appends the next page of results when the user nears the end of the list. */
+    private void loadMorePage(){
+        if(pagedPath==null || pageLoading || pageEnd || progress.getVisibility()==View.VISIBLE)return;
+        pageLoading=true;
+        final int current=token, page=nextPage;
+        final String path=pagedPath+"&page="+page;
+        progress.setVisibility(View.VISIBLE);
+        executor.execute(()->{
+            JSONArray more;
+            try{more=Api.get(this,path).array();}catch(Exception e){more=null;}
+            final JSONArray found=more;
+            runOnUiThread(()->{
+                if(current!=token || isFinishing() || isDestroyed())return;
+                progress.setVisibility(View.GONE);
+                pageLoading=false;
+                if(found==null)return; // network hiccup: the next scroll retries
+                nextPage=page+1;
+                int added=0;
+                HashMap<String,Long> resume=resumeMap();
+                for(int i=0;i<found.length();i++){
+                    JSONObject item=found.optJSONObject(i);
+                    if(item==null || Ui.id(item).isEmpty() || shownIds.contains(Ui.id(item)))continue;
+                    if("Shorts".equals(tab)){
+                        if(Ui.live(item))continue;
+                        addShortTile(item);
+                    }else{
+                        shownIds.add(Ui.id(item));
+                        Long at=resume.get(Ui.id(item));
+                        addCard(item,at==null?0:at,"",()->play(item,null),null);
+                    }
+                    added++;
+                }
+                if(found.length()==0 || (added==0 && page>6))pageEnd=true;
+                else scroll.post(this::fillScreen);
+            });
+        });
     }
 
     private void addContinueSection() {

@@ -57,9 +57,10 @@ final class DirectExtractor {
             case "search": {
                 String q=uri.getQueryParameter("q");
                 if(q==null || q.trim().isEmpty()) throw new Exception("Búsqueda vacía");
-                SearchExtractor search=service.getSearchExtractor(q);
-                search.fetchPage();
-                return new Api.Result("direct",items(search.getInitialPage().getItems()).toString());
+                int page=1;
+                try { page=Math.max(1,Integer.parseInt(uri.getQueryParameter("page"))); }
+                catch(Exception ignored) {}
+                return new Api.Result("direct",searchPage(service,q,page).toString());
             }
             case "videos": {
                 if(segments.size()!=4 || !segments.get(3).matches("[A-Za-z0-9_-]{11}"))
@@ -86,6 +87,34 @@ final class DirectExtractor {
             default: throw new Exception("Ruta desconocida");
         }
     }
+    /**
+     * Search results page by page (?page=2, 3…), like Invidious, so the list can keep
+     * loading while scrolling. The extractor and its next page are kept per query.
+     */
+    private static JSONArray searchPage(StreamingService service,String q,int page) throws Exception {
+        Object[] saved=page>1?PAGES.get("search|"+q+"|"+page):null;
+        if(saved==null) {
+            SearchExtractor search=service.getSearchExtractor(q);
+            search.fetchPage();
+            ListExtractor.InfoItemsPage<InfoItem> current=search.getInitialPage();
+            // Rebuild the chain when the saved one was evicted or the app restarted.
+            for(int n=2;n<=page;n++) {
+                if(current.getNextPage()==null || !Page.isValid(current.getNextPage())) return new JSONArray();
+                current=search.getPage(current.getNextPage());
+            }
+            keepSearch(q,page+1,search,current.getNextPage());
+            return items(current.getItems());
+        }
+        SearchExtractor search=(SearchExtractor)saved[0];
+        ListExtractor.InfoItemsPage<InfoItem> current=search.getPage((Page)saved[1]);
+        keepSearch(q,page+1,search,current.getNextPage());
+        return items(current.getItems());
+    }
+
+    private static void keepSearch(String q,int page,SearchExtractor search,Page next) {
+        if(next!=null && Page.isValid(next)) PAGES.put("search|"+q+"|"+page,new Object[]{search,next});
+    }
+
     // ------------------------------------------------------------ channels & playlists
 
     /** Continuation tokens handed to the UI, mapped to the extractor pages they stand for. */
