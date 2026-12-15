@@ -330,8 +330,8 @@ final class DirectExtractor {
         if(published!=null) out.put("publishedText",published);
         String avatar=bestImage(info.getUploaderAvatars(),88);
         if(!avatar.isEmpty()) out.put("authorThumbnail",avatar);
-        if(info.getDescription()!=null && info.getDescription().getContent()!=null)
-            out.put("description",plain(info.getDescription().getContent()));
+        if(info.getDescription()!=null && info.getDescription().content()!=null)
+            out.put("description",plain(info.getDescription().content()));
         StreamType type=info.getStreamType();
         boolean live=type==StreamType.LIVE_STREAM || type==StreamType.AUDIO_LIVE_STREAM;
         out.put("liveNow",live);
