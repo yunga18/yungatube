@@ -7,8 +7,8 @@
     <application
         android:allowBackup="false"
         android:label="${appLabel}"
-        android:icon="@drawable/logo_yungatube"
-        android:roundIcon="@drawable/logo_yungatube"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.YungaTube"
         android:usesCleartextTraffic="false">
         <service
@@ -22,6 +22,9 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
+            android:exported="false"/>
+        <activity
+            android:name=".ChannelActivity"
             android:exported="false"/>
         <activity
             android:name=".MainActivity"

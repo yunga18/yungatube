@@ -28,7 +28,11 @@ final class Cards {
         LinearLayout row=Ui.horizontal(a);
         row.setGravity(Gravity.TOP);
         row.setPadding(Ui.dp(a,12),Ui.dp(a,10),Ui.dp(a,4),Ui.dp(a,18));
-        row.addView(avatar(a,video),Ui.lp(a,36,36));
+        View face=avatar(a,video);
+        // Tapping the channel picture opens the channel, like on YouTube.
+        face.setContentDescription("Abrir canal");
+        face.setOnClickListener(v->ChannelActivity.open(a,video));
+        row.addView(face,Ui.lp(a,36,36));
         LinearLayout texts=Ui.vertical(a);
         texts.setPadding(Ui.dp(a,12),0,Ui.dp(a,4),0);
         TextView title=Ui.text(a,video.optString("title","Video"),15,Ui.WHITE,true);

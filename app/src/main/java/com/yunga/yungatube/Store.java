@@ -83,6 +83,10 @@ final class Store {
     }
 
     static boolean toggleSubscription(Context c, String id, String title) {
+        return toggleSubscription(c,id,title,"");
+    }
+
+    static boolean toggleSubscription(Context c, String id, String title, String thumbnail) {
         if(id==null || id.isEmpty()) return false;
         JSONArray a=subscriptions(c), out=new JSONArray();
         boolean found=false;
@@ -93,7 +97,10 @@ final class Store {
         }
         if(!found) {
             JSONObject channel=new JSONObject();
-            try {channel.put("id",id);channel.put("name",title);} catch(Exception ignore){}
+            try {
+                channel.put("id",id);channel.put("name",title);
+                if(thumbnail!=null && !thumbnail.isEmpty())channel.put("thumbnail",thumbnail);
+            } catch(Exception ignore){}
             out.put(channel);
         }
         save(c,"channels",out);

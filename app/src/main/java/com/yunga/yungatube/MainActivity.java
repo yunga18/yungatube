@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
     private String lastQuery="";
     private int token=0;
     private boolean resumedOnce=false;
+    private MiniPlayer mini;
     /** In-memory feed cache so returning from a video does not re-download the feed. */
     private static final long FEED_TTL_MS=10*60_000L;
     private static final HashMap<String,Object[]> FEED_CACHE=new HashMap<>();
@@ -77,7 +78,8 @@ public final class MainActivity extends Activity {
     private void drawLayout(){
         root=Ui.vertical(this);
         root.setBackgroundColor(Ui.BG);
-        setContentView(root);
+        mini=new MiniPlayer(this,root,58);
+        setContentView(mini.view());
         Ui.insets(this,root);
 
         // App bar: logo + name, then search / refresh / settings icons.
@@ -297,7 +299,9 @@ public final class MainActivity extends Activity {
                     ++token;
                     progress.setVisibility(View.GONE);
                     empty("Cuando sigas canales aparecerán sus videos aquí.\nNo necesitas iniciar sesión.");
-                } else load("followed:"+Store.subscriptions(this).toString(),force,this::followed);
+                } else {
+                    load("followed:"+Store.subscriptions(this).toString(),force,this::followed);
+                }
                 break;
             case "Biblioteca":
                 heading.setText("Tu biblioteca");
@@ -353,6 +357,43 @@ public final class MainActivity extends Activity {
             }
         }finally{pool.shutdownNow();}
         return out;
+    }
+
+    /** Row of followed channels; each one opens its channel page. */
+    private void addChannelStrip(){
+        JSONArray subs=Store.subscriptions(this);
+        if(subs.length()==0)return;
+        HorizontalScrollView strip=new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout list=Ui.horizontal(this);
+        list.setGravity(Gravity.TOP);
+        list.setPadding(Ui.dp(this,8),0,Ui.dp(this,8),Ui.dp(this,10));
+        strip.addView(list);
+        for(int i=0;i<subs.length();i++){
+            JSONObject sub=subs.optJSONObject(i);
+            if(sub==null)continue;
+            JSONObject face=new JSONObject();
+            try{
+                face.put("authorId",sub.optString("id",""));
+                face.put("author",sub.optString("name","Canal"));
+                face.put("authorThumbnail",sub.optString("thumbnail",""));
+            }catch(Exception ignored){}
+            LinearLayout item=Ui.vertical(this);
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.addView(Cards.avatar(this,face),Ui.lp(this,56,56));
+            TextView name=Ui.text(this,sub.optString("name","Canal"),11,Ui.WHITE,false);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0,Ui.dp(this,5),0,0);
+            item.addView(name,Ui.lp(this,68,-2));
+            item.setOnClickListener(v->ChannelActivity.open(this,face));
+            LinearLayout.LayoutParams p=Ui.lp(this,72,-2);
+            p.leftMargin=Ui.dp(this,2);
+            list.addView(item,p);
+        }
+        feed.addView(strip);
+        feed.addView(Ui.divider(this),Ui.lp(this,-1,1));
     }
 
     private void libraryPicker(){
@@ -422,6 +463,7 @@ public final class MainActivity extends Activity {
     private void cards(JSONArray items){
         feed.removeAllViews();
         if("Inicio".equals(tab))addContinueSection();
+        if("Seguidos".equals(tab))addChannelStrip();
         if(items==null || items.length()==0){
             if(feed.getChildCount()==0)
                 empty("No hay videos aquí por ahora.\nPrueba otra búsqueda.");
@@ -564,6 +606,10 @@ public final class MainActivity extends Activity {
                 else if("Inicio".equals(tab))refresh(false);
             });
         }
+        if(video.optString("authorId","").startsWith("UC") || !video.optString("authorHandle","").isEmpty()){
+            labels.add("◉ Ir al canal");
+            actions.add(()->ChannelActivity.open(this,video));
+        }
         labels.add("↗ Compartir");
         actions.add(()->{
             Intent send=new Intent(Intent.ACTION_SEND);
@@ -677,8 +723,21 @@ public final class MainActivity extends Activity {
             .setPositiveButton("Entendido",null).show();
     }
 
+    @Override protected void onStart(){
+        super.onStart();
+        mini.onStart();
+    }
+    @Override protected void onStop(){
+        mini.onStop();
+        super.onStop();
+    }
+    @Override protected void onPause(){
+        mini.onPause();
+        super.onPause();
+    }
     @Override protected void onResume(){
         super.onResume();
+        mini.onResume();
         // Re-render with fresh local progress; the network feed comes from cache
         // so the list (and scroll position) is kept after closing a video.
         // The first resume follows onCreate, which already started loading.

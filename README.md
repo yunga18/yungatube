@@ -2,6 +2,15 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.5.0: canales, mini reproductor y actualizaciones sin desinstalar
+
+- **Canales:** toca la foto o el nombre del canal (en la lista, en el reproductor o «◉ Ir al canal» en ⋮) para abrir su página con banner, suscriptores, descripción y botón Suscribirse. Secciones **Videos, Shorts, En vivo y Listas**, con carga infinita al desplazarte.
+- **Listas de reproducción:** abre cualquier lista del canal, pulsa «▶ Reproducir todo» y los videos siguientes se reproducen solos («Siguiente en la lista»).
+- **Mini reproductor:** arrastra el video hacia abajo (o pulsa ⌄ / Atrás) y se encoge en una ventanita en la esquina inferior derecha. El video sigue sonando mientras navegas; puedes moverla a la izquierda o derecha, pausarla, cerrarla con ✕ o tocarla para volver a pantalla completa.
+- **Seguidos:** arriba aparecen tus canales; tócalos para entrar a su página.
+- **Icono:** se reparó el logo de YungaTube (el archivo estaba dañado y Android mostraba el icono gris genérico) y se añadió icono adaptativo.
+- **Actualizaciones encima de la misma app:** el número de versión sube solo en cada compilación (`versionCode` = 1000 + número de ejecución de GitHub Actions). Con el secret `YUNGATUBE_SIGNING_BUNDLE` configurado, instala siempre el artefacto **YungaTube-firma-estable**: cada nueva versión se instala encima sin desinstalar y conserva tus datos.
+
 ## Novedades v0.4.0: nueva interfaz y reproducción más fiable
 
 - **Interfaz renovada** al estilo de las apps de video habituales: fondo blanco, miniaturas a todo el ancho con duración, avatar del canal, vistas y fecha; chips de temas; búsqueda desde la lupa de la barra superior; barra inferior limpia.

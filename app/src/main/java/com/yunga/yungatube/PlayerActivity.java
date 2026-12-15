@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,7 +18,9 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Rational;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -64,6 +67,16 @@ public final class PlayerActivity extends Activity {
     /** Extracted video info is reused for a while so reopening a video is instant. */
     private static final long INFO_TTL_MS=40*60_000L;
     private static final Map<String,Object[]> INFO_CACHE=new LinkedHashMap<>(16,0.75f,true);
+    /** Number of watch screens currently on screen (the mini player hides meanwhile). */
+    private static int showing=0;
+    private boolean counted=false;
+
+    static boolean isShowing(){ return showing>0; }
+
+    private JSONArray queue;
+    private int queueIndex=0;
+    private TextView nextUp;
+    private boolean minimizing=false;
 
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<StreamOption> options=new ArrayList<>();
@@ -97,6 +110,7 @@ public final class PlayerActivity extends Activity {
         @Override public void onPlaybackStateChanged(int state) {
             if(state==Player.STATE_READY || state==Player.STATE_ENDED)
                 status.setVisibility(View.GONE);
+            if(state==Player.STATE_ENDED)runOnUiThread(()->playQueued(queueIndex+1));
         }
     };
 
@@ -110,6 +124,11 @@ public final class PlayerActivity extends Activity {
         offline=offlineValue!=null && !offlineValue.isEmpty();
         if(offline)offlineUri=Uri.parse(offlineValue);
         live=Ui.live(video);
+        try{
+            String list=getIntent().getStringExtra("queue");
+            if(list!=null)queue=new JSONArray(list);
+        }catch(Exception ignored){queue=null;}
+        queueIndex=getIntent().getIntExtra("queueIndex",0);
         Ui.lightBars(this);
         build();
         Store.visited(this,video);
@@ -129,7 +148,40 @@ public final class PlayerActivity extends Activity {
         setContentView(root);
         Ui.insets(this,root);
 
-        viewport=new FrameLayout(this);
+        viewport=new FrameLayout(this){
+            private float downX, downY;
+            private boolean dragging=false;
+            private final int slop=ViewConfiguration.get(PlayerActivity.this).getScaledTouchSlop();
+            @Override public boolean onInterceptTouchEvent(MotionEvent e){
+                if(!canMinimize())return false;
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        downX=e.getRawX();downY=e.getRawY();dragging=false;
+                        return false;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx=e.getRawX()-downX, dy=e.getRawY()-downY;
+                        if(dy>slop*2 && dy>Math.abs(dx)*1.5f){
+                            dragging=true;
+                            beginMinimize();
+                            return true;
+                        }
+                }
+                return false;
+            }
+            @Override public boolean onTouchEvent(MotionEvent e){
+                if(!dragging)return super.onTouchEvent(e);
+                float dy=e.getRawY()-downY;
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_MOVE: dragMinimize(dy); return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        dragging=false;
+                        endMinimize(dragProgress(dy)>0.3f);
+                        return true;
+                }
+                return true;
+            }
+        };
         viewport.setBackgroundColor(Color.BLACK);
         root.addView(viewport,new LinearLayout.LayoutParams(-1,portraitVideoHeight()));
         playerView=new PlayerView(this);
@@ -146,10 +198,10 @@ public final class PlayerActivity extends Activity {
         status.setPadding(Ui.dp(this,20),0,Ui.dp(this,20),0);
         status.setBackgroundColor(0x99000000);
         viewport.addView(status,new FrameLayout.LayoutParams(-1,-1));
-        TextView back=Ui.text(this,"‹",30,Color.WHITE,false);
+        TextView back=Ui.text(this,"⌄",26,Color.WHITE,true);
         back.setGravity(Gravity.CENTER);
-        back.setContentDescription("Volver");
-        back.setOnClickListener(v->finish());
+        back.setContentDescription("Minimizar reproductor");
+        back.setOnClickListener(v->minimize());
         viewport.addView(back,new FrameLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));
 
         scroll=new ScrollView(this);
@@ -203,6 +255,9 @@ public final class PlayerActivity extends Activity {
         channelSubs.setPadding(0,Ui.dp(this,3),0,0);
         names.addView(channelSubs);
         channelRow.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+        // Tapping the picture or the name opens the channel page.
+        avatarHolder.setOnClickListener(v->ChannelActivity.open(this,video));
+        names.setOnClickListener(v->ChannelActivity.open(this,video));
         followButton=Ui.action(this,"Suscribirse");
         followButton.setOnClickListener(v->{
             String channel=video.optString("authorId","");
@@ -249,6 +304,11 @@ public final class PlayerActivity extends Activity {
         line.topMargin=Ui.dp(this,14);
         line.bottomMargin=Ui.dp(this,8);
         details.addView(Ui.divider(this),line);
+        nextUp=Ui.text(this,"",13,Ui.WHITE,true);
+        nextUp.setPadding(Ui.dp(this,12),Ui.dp(this,4),Ui.dp(this,12),Ui.dp(this,10));
+        nextUp.setVisibility(View.GONE);
+        nextUp.setOnClickListener(v->playQueued(queueIndex+1));
+        details.addView(nextUp);
         suggestions=Ui.vertical(this);
         details.addView(suggestions);
         TextView loading=Ui.text(this,"Cargando videos relacionados...",13,Ui.MUTED,false);
@@ -296,6 +356,10 @@ public final class PlayerActivity extends Activity {
         likeButton.setVisibility(likes>0?View.VISIBLE:View.GONE);
         downloadButton.setVisibility(live?View.GONE:View.VISIBLE);
         speedButton.setVisibility(live?View.GONE:View.VISIBLE);
+        JSONObject following=queue==null?null:queue.optJSONObject(queueIndex+1);
+        nextUp.setVisibility(following==null?View.GONE:View.VISIBLE);
+        if(following!=null)nextUp.setText("▶ Siguiente en la lista ("+(queueIndex+2)+"/"+
+            queue.length()+"): "+following.optString("title","Video"));
         refreshSaved();
     }
 
@@ -492,6 +556,7 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onStart(){
         super.onStart();
+        if(!counted){counted=true;showing++;}
         sleepUiHandler.removeCallbacks(sleepUiTicker);
         sleepUiHandler.post(sleepUiTicker);
         SessionToken token=new SessionToken(this,new ComponentName(this,PlaybackService.class));
@@ -519,6 +584,7 @@ public final class PlayerActivity extends Activity {
         }
         sleepUiHandler.removeCallbacks(sleepUiTicker);
         playerView.setPlayer(null);
+        if(counted){counted=false;showing--;}
         if(controller!=null){controller.removeListener(listener);controller=null;}
         if(pendingController!=null){
             MediaController.releaseFuture(pendingController);
@@ -529,6 +595,10 @@ public final class PlayerActivity extends Activity {
 
     private void startSourceWhenReady(){
         if(!ready || controller==null)return;
+        PlaybackService.nowPlayingJson=Store.small(video).toString();
+        PlaybackService.nowPlayingOffline=offline?offlineUri.toString():null;
+        PlaybackService.nowPlayingQueue=queue==null?null:queue.toString();
+        PlaybackService.nowPlayingQueueIndex=queueIndex;
         // If the service is still playing this video (e.g. back from PiP), attach to it.
         MediaItem current=controller.getCurrentMediaItem();
         if(!offline && current!=null && id.equals(current.mediaId)
@@ -824,13 +894,14 @@ public final class PlayerActivity extends Activity {
         boolean later=Store.inWatchLater(this,vid);
         new AlertDialog.Builder(this).setTitle(next.optString("title","Video"))
             .setItems(new String[]{"▶ Reproducir",
-                    later?"✓ Quitar de Ver después":"◷ Ver después","↗ Compartir"},
+                    later?"✓ Quitar de Ver después":"◷ Ver después","◉ Ir al canal","↗ Compartir"},
                 (d,which)->{
                     if(which==0)openVideo(next);
                     else if(which==1){
                         boolean added=Store.toggleWatchLater(this,next);
                         toast(added?"Agregado a Ver después":"Quitado de Ver después");
-                    }else shareId(vid);
+                    }else if(which==2)ChannelActivity.open(this,next);
+                    else shareId(vid);
                 }).show();
     }
 
@@ -840,6 +911,100 @@ public final class PlayerActivity extends Activity {
         detail.putExtra("video",next.toString());
         startActivity(detail);
         finish();
+    }
+
+    /** Opens item {@code index} of the playlist queue, if there is one. */
+    private void playQueued(int index){
+        if(queue==null || index<0 || index>=queue.length() || isFinishing())return;
+        JSONObject next=queue.optJSONObject(index);
+        if(next==null || Ui.id(next).isEmpty())return;
+        Intent intent=new Intent(this,PlayerActivity.class);
+        intent.putExtra("video",next.toString());
+        intent.putExtra("queue",queue.toString());
+        intent.putExtra("queueIndex",index);
+        startActivity(intent);
+        finish();
+        overridePendingTransition(0,0);
+    }
+
+    // ------------------------------------------------- drag down to minimize
+
+    private boolean canMinimize(){
+        if(minimizing)return false;
+        if(Build.VERSION.SDK_INT>=26 && isInPictureInPictureMode())return false;
+        return getResources().getConfiguration().orientation!=Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private float dragProgress(float dy){
+        float range=Math.max(1,root.getHeight()*0.45f);
+        return Math.max(0f,Math.min(1f,dy/range));
+    }
+
+    /** Makes the screen behind visible (Android 11+) and pins the shrink to the bottom-right. */
+    private void beginMinimize(){
+        if(Build.VERSION.SDK_INT>=30){
+            try{
+                getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                setTranslucent(true);
+            }catch(Exception ignored){}
+        }
+        playerView.hideController();
+        root.setPivotX(root.getWidth()-Ui.dp(this,10));
+        root.setPivotY(root.getHeight()-Ui.dp(this,70));
+    }
+
+    private void dragMinimize(float dy){
+        applyMinimize(dragProgress(dy));
+    }
+
+    private void applyMinimize(float p){
+        float scale=1f-0.55f*p;
+        root.setScaleX(scale);
+        root.setScaleY(scale);
+        scroll.setAlpha(Math.max(0f,1f-p*1.6f));
+        int alpha=(int)(255*Math.max(0f,1f-p*1.4f));
+        root.setBackgroundColor((alpha<<24)|(Ui.BG&0x00FFFFFF));
+    }
+
+    private void minimize(){
+        if(!canMinimize()){finish();return;}
+        beginMinimize();
+        endMinimize(true);
+    }
+
+    /** Either shrinks away into the mini player or springs back to full size. */
+    private void endMinimize(boolean away){
+        float from=(1f-root.getScaleX())/0.55f;
+        android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(
+            Math.max(0f,Math.min(1f,from)),away?1f:0f);
+        anim.setDuration(away?200:160);
+        anim.addUpdateListener(a->applyMinimize((float)a.getAnimatedValue()));
+        anim.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator a){
+                if(away){
+                    root.setAlpha(0f);
+                    finish();
+                    overridePendingTransition(0,0);
+                }else{
+                    root.setBackgroundColor(Ui.BG);
+                    if(Build.VERSION.SDK_INT>=30){
+                        try{
+                            setTranslucent(false);
+                            getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
+                        }catch(Exception ignored){}
+                    }
+                }
+            }
+        });
+        if(away)minimizing=true;
+        anim.start();
+    }
+
+    /** Releases the video surface right away so the mini player can take it. */
+    @Override public void finish(){
+        if(playerView!=null)playerView.setPlayer(null);
+        if(counted){counted=false;showing--;}
+        super.finish();
     }
 
     private void share(){ shareId(id); }
@@ -903,7 +1068,7 @@ public final class PlayerActivity extends Activity {
     @Override public void onBackPressed(){
         if(getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE){
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        }else super.onBackPressed();
+        }else minimize();
     }
 
     private void toast(String message){

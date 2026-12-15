@@ -7,6 +7,11 @@ import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
+import org.schabi.newpipe.extractor.ListExtractor;
+import org.schabi.newpipe.extractor.Page;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem;
 import org.schabi.newpipe.extractor.services.youtube.ItagItem;
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator;
 import org.schabi.newpipe.extractor.stream.AudioTrackType;
@@ -64,27 +69,179 @@ final class DirectExtractor {
                 return new Api.Result("direct",data.toString());
             }
             case "channels": {
-                if(segments.size()!=4 || !segments.get(3).matches("UC[A-Za-z0-9_-]{22}"))
-                    throw new Exception("ID de canal inválido");
-                String id=segments.get(3);
-                ChannelInfo channel=ChannelInfo.getInfo(service,"https://www.youtube.com/channel/"+id);
-                JSONObject result=new JSONObject();
-                result.put("authorId",id);
-                result.put("author",channel.getName());
-                JSONArray videos=new JSONArray();
-                for(ListLinkHandler tab:channel.getTabs()) {
-                    try {
-                        ChannelTabInfo info=ChannelTabInfo.getInfo(service,tab);
-                        videos=items(info.getRelatedItems());
-                        if(videos.length()>0) break;
-                    } catch(Exception ignored) { /* Not all tabs contain videos */ }
-                }
-                result.put("latestVideos",videos);
-                return new Api.Result("direct",result.toString());
+                if(segments.size()<4) throw new Exception("ID de canal inválido");
+                String key=channelKey(segments.get(3));
+                if(segments.size()==4) return new Api.Result("direct",channelJson(service,key).toString());
+                String tab=tabFilter(segments.get(4));
+                return new Api.Result("direct",
+                    channelTab(service,key,tab,uri.getQueryParameter("continuation")).toString());
+            }
+            case "playlists": {
+                if(segments.size()!=4 || !segments.get(3).matches("[A-Za-z0-9_-]{10,64}"))
+                    throw new Exception("ID de lista inválido");
+                return new Api.Result("direct",
+                    playlistJson(service,segments.get(3),uri.getQueryParameter("continuation")).toString());
             }
             default: throw new Exception("Ruta desconocida");
         }
     }
+    // ------------------------------------------------------------ channels & playlists
+
+    /** Continuation tokens handed to the UI, mapped to the extractor pages they stand for. */
+    private static final java.util.Map<String,Object[]> PAGES=java.util.Collections.synchronizedMap(
+        new java.util.LinkedHashMap<String,Object[]>(64,0.75f,true){
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Object[]> e){
+                return size()>300;
+            }
+        });
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_TOKEN=
+        new java.util.concurrent.atomic.AtomicLong(1);
+
+    private static String remember(Object handler,Page page) {
+        if(page==null || !Page.isValid(page)) return "";
+        String token="p"+NEXT_TOKEN.getAndIncrement();
+        PAGES.put(token,new Object[]{handler,page});
+        return token;
+    }
+
+    /** "UC…" or "@handle" → NewPipe channel id ("channel/UC…" or "@handle"). */
+    private static String channelKey(String raw) throws Exception {
+        if(raw.matches("UC[A-Za-z0-9_-]{22}")) return "channel/"+raw;
+        if(raw.matches("@[\\p{L}\\p{N}._-]{2,100}")) return raw;
+        throw new Exception("ID de canal inválido");
+    }
+
+    /** UI tab names (Invidious style) → NewPipe content filters. */
+    private static String tabFilter(String name) throws Exception {
+        switch(name) {
+            case "videos": return ChannelTabs.VIDEOS;
+            case "shorts": return ChannelTabs.SHORTS;
+            case "streams": return ChannelTabs.LIVESTREAMS;
+            case "playlists": return ChannelTabs.PLAYLISTS;
+            default: throw new Exception("Sección de canal desconocida");
+        }
+    }
+
+    private static String tabName(String filter) {
+        if(ChannelTabs.VIDEOS.equals(filter)) return "videos";
+        if(ChannelTabs.SHORTS.equals(filter)) return "shorts";
+        if(ChannelTabs.LIVESTREAMS.equals(filter)) return "streams";
+        if(ChannelTabs.PLAYLISTS.equals(filter)) return "playlists";
+        return "";
+    }
+
+    private static JSONObject channelJson(StreamingService service,String key) throws Exception {
+        ChannelInfo channel=ChannelInfo.getInfo(service,"https://www.youtube.com/"+key);
+        JSONObject result=new JSONObject();
+        String id=channelId(channel.getUrl());
+        if(id.isEmpty() && channel.getFeedUrl()!=null) {
+            String fromFeed=Uri.parse(channel.getFeedUrl()).getQueryParameter("channel_id");
+            if(fromFeed!=null && fromFeed.matches("UC[A-Za-z0-9_-]{22}")) id=fromFeed;
+        }
+        if(id.isEmpty() && key.startsWith("channel/")) id=key.substring(8);
+        result.put("authorId",id);
+        result.put("author",channel.getName());
+        if(channel.getSubscriberCount()>=0) result.put("subCount",channel.getSubscriberCount());
+        if(channel.getDescription()!=null) result.put("description",channel.getDescription());
+        String avatar=bestImage(channel.getAvatars(),176);
+        if(!avatar.isEmpty()) result.put("authorThumbnail",avatar);
+        String banner=bestImage(channel.getBanners(),300);
+        if(!banner.isEmpty()) result.put("banner",banner);
+        JSONArray tabs=new JSONArray();
+        JSONArray videos=new JSONArray();
+        String continuation="";
+        for(ListLinkHandler tab:channel.getTabs()) {
+            String filter=tab.getContentFilters().isEmpty()?"":tab.getContentFilters().get(0);
+            String name=tabName(filter);
+            if(name.isEmpty()) continue;
+            tabs.put(name);
+            if(ChannelTabs.VIDEOS.equals(filter) && videos.length()==0) {
+                try {
+                    ChannelTabInfo info=ChannelTabInfo.getInfo(service,tab);
+                    videos=items(info.getRelatedItems());
+                    continuation=remember(tab,info.getNextPage());
+                } catch(Exception ignored) { /* the header still works without videos */ }
+            }
+        }
+        result.put("tabs",tabs);
+        result.put("latestVideos",videos);
+        result.put("videos",videos);
+        result.put("continuation",continuation);
+        return result;
+    }
+
+    private static JSONObject channelTab(StreamingService service,String key,String filter,
+                                         String continuation) throws Exception {
+        List<? extends InfoItem> found;
+        Object handler;
+        Page next;
+        Object[] saved=continuation==null?null:PAGES.get(continuation);
+        if(saved!=null) {
+            handler=saved[0];
+            ListExtractor.InfoItemsPage<InfoItem> page=
+                ChannelTabInfo.getMoreItems(service,(ListLinkHandler)handler,(Page)saved[1]);
+            found=page.getItems();
+            next=page.getNextPage();
+        } else {
+            ListLinkHandler tab=service.getChannelTabLHFactory()
+                .fromQuery(key,java.util.Collections.singletonList(filter),"");
+            ChannelTabInfo info=ChannelTabInfo.getInfo(service,tab);
+            handler=tab;
+            found=info.getRelatedItems();
+            next=info.getNextPage();
+        }
+        JSONObject result=new JSONObject();
+        if(ChannelTabs.PLAYLISTS.equals(filter)) result.put("playlists",playlists(found));
+        else result.put("videos",items(found));
+        result.put("continuation",remember(handler,next));
+        return result;
+    }
+
+    private static JSONObject playlistJson(StreamingService service,String id,String continuation)
+            throws Exception {
+        String url="https://www.youtube.com/playlist?list="+id;
+        JSONObject result=new JSONObject();
+        Object[] saved=continuation==null?null:PAGES.get(continuation);
+        if(saved!=null) {
+            ListExtractor.InfoItemsPage<StreamInfoItem> page=
+                PlaylistInfo.getMoreItems(service,url,(Page)saved[1]);
+            result.put("videos",items(page.getItems()));
+            result.put("continuation",remember(url,page.getNextPage()));
+            return result;
+        }
+        PlaylistInfo info=PlaylistInfo.getInfo(service,url);
+        result.put("playlistId",id);
+        result.put("title",info.getName());
+        result.put("author",info.getUploaderName()==null?"":info.getUploaderName());
+        result.put("authorId",channelId(info.getUploaderUrl()));
+        if(info.getStreamCount()>=0) result.put("videoCount",info.getStreamCount());
+        result.put("videos",items(info.getRelatedItems()));
+        result.put("continuation",remember(url,info.getNextPage()));
+        return result;
+    }
+
+    private static JSONArray playlists(List<? extends InfoItem> things) {
+        JSONArray result=new JSONArray();
+        if(things==null) return result;
+        for(InfoItem one:things) {
+            if(!(one instanceof PlaylistInfoItem)) continue;
+            PlaylistInfoItem item=(PlaylistInfoItem)one;
+            String list=Uri.parse(item.getUrl()).getQueryParameter("list");
+            if(list==null || !list.matches("[A-Za-z0-9_-]{10,64}")) continue;
+            JSONObject out=new JSONObject();
+            try {
+                out.put("playlistId",list);
+                out.put("title",item.getName());
+                out.put("author",item.getUploaderName()==null?"":item.getUploaderName());
+                if(item.getStreamCount()>=0) out.put("videoCount",item.getStreamCount());
+                String thumb=bestImage(item.getThumbnails(),180);
+                if(!thumb.isEmpty()) out.put("playlistThumbnail",thumb);
+                result.put(out);
+            } catch(Exception ignored) {}
+        }
+        return result;
+    }
+
     private static JSONArray items(List<? extends InfoItem> things) {
         JSONArray result=new JSONArray();
         if(things==null) return result;
@@ -99,6 +256,8 @@ final class DirectExtractor {
                 out.put("title",item.getName());
                 out.put("author",item.getUploaderName());
                 out.put("authorId",channelId(item.getUploaderUrl()));
+                String handle=handle(item.getUploaderUrl());
+                if(!handle.isEmpty()) out.put("authorHandle",handle);
                 out.put("lengthSeconds",Math.max(0,item.getDuration()));
                 out.put("publishedText",item.getTextualUploadDate());
                 if(item.getViewCount()>=0) out.put("viewCount",item.getViewCount());
@@ -136,6 +295,11 @@ final class DirectExtractor {
             && uri.getLastPathSegment().matches("[A-Za-z0-9_-]{11}"))
             id=uri.getLastPathSegment();
         return id!=null && id.matches("[A-Za-z0-9_-]{11}")? id:"";
+    }
+    private static String handle(String url) {
+        if(url==null) return "";
+        String last=Uri.parse(url).getLastPathSegment();
+        return last!=null && last.startsWith("@") ? last : "";
     }
     private static String channelId(String url) {
         if(url==null) return "";

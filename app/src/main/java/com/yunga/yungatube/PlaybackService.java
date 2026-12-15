@@ -55,6 +55,13 @@ public final class PlaybackService extends MediaSessionService {
     private Runnable sleepPauseAction;
     private long sleepDeadlineElapsed;
     private static WeakReference<PlaybackService> running = new WeakReference<>(null);
+    /** What the full player last started, so the mini player can reopen it. */
+    static String nowPlayingJson, nowPlayingOffline, nowPlayingQueue;
+    static int nowPlayingQueueIndex;
+
+    static boolean isRunning() {
+        return running.get()!=null;
+    }
 
     @Override public void onCreate() {
         super.onCreate();
