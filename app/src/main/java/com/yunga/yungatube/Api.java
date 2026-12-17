@@ -72,7 +72,8 @@ final class Api {
         Exception last = null;
         for (String host : candidates) {
             try {
-                URL url = new URL(host + path);
+                // Ask Invidious for Spanish titles and text.
+                URL url = new URL(host + path + (path.contains("?") ? "&" : "?") + "hl=es");
                 HttpURLConnection connection = (HttpURLConnection) url.openConnection();
                 try {
                     connection.setConnectTimeout(9000);

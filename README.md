@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.8.1
+
+- Nueva sección **«La India María»** en el inicio: reúne las películas completas (45 min o más) de varias búsquedas y sigue cargando más al bajar.
+- Títulos en español: la app pedía a YouTube el idioma «es-EC», que YouTube no reconoce, y respondía en inglés. Ahora usa «es-419» (español de Latinoamérica); con Invidious también se pide español.
+
 ## Novedades v0.8.0: actualizar desde la app
 
 - ⚙ Configuración → «Buscar actualizaciones»: descarga la nueva versión e instala encima con un toque. La app también lo revisa sola al abrirse (cada 6 h).

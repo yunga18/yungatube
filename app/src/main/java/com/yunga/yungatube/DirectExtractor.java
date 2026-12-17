@@ -37,7 +37,9 @@ final class DirectExtractor {
     private DirectExtractor() {}
     private static synchronized void setup() {
         if(initialized) return;
-        NewPipe.init(new DirectDownloader(),new Localization("es","EC"),new ContentCountry("EC"));
+        // "es-419" (Latin American Spanish) is a language YouTube supports; "es-EC" is
+        // not, and YouTube then answered with English titles.
+        NewPipe.init(new DirectDownloader(),new Localization("es","419"),new ContentCountry("EC"));
         initialized=true;
     }
     static Api.Result get(String path) throws Exception {

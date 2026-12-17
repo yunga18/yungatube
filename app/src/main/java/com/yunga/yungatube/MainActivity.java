@@ -47,6 +47,14 @@ public final class MainActivity extends Activity {
     private int token=0;
     private boolean resumedOnce=false;
     private MiniPlayer mini;
+    /** Section with the full-length films of La India María (María Elena Velasco). */
+    private static final String INDIA_MARIA="La India María";
+    private static final String[] INDIA_MARIA_QUERIES={
+        "la india maria pelicula completa",
+        "india maria peliculas completas en español",
+        "maria elena velasco pelicula completa"};
+    /** Minimum length (seconds) of results in the current feed; 0 = no filter. */
+    private int minLength=0;
     /** Infinite scroll: search-based feeds load ?page=2, 3… near the end of the list. */
     private String pagedPath;
     private int nextPage=2;
@@ -236,7 +244,7 @@ public final class MainActivity extends Activity {
             return;
         }
         ((View)filterRow.getParent()).setVisibility(View.VISIBLE);
-        String[] names={"Todo","Música","Videojuegos","En vivo","Noticias","Tecnología",
+        String[] names={"Todo",INDIA_MARIA,"Música","Videojuegos","En vivo","Noticias","Tecnología",
             "Ciencia","Matemáticas","Deportes","Comedia"};
         for(String name:names){
             TextView chip=Ui.pill(this,name,name.equals(selectedTopic));
@@ -288,6 +296,7 @@ public final class MainActivity extends Activity {
 
     private void refresh(boolean force){
         pagedPath=null;
+        minLength=0;
         nextPage=2;
         pageEnd=false;
         pageLoading=false;
@@ -299,7 +308,13 @@ public final class MainActivity extends Activity {
             case "Inicio":
                 heading.setVisibility(View.GONE);
                 String topic=selectedTopic;
-                if("Todo".equals(topic)){
+                if(INDIA_MARIA.equals(topic)){
+                    heading.setText("Películas completas de La India María");
+                    heading.setVisibility(View.VISIBLE);
+                    minLength=45*60;
+                    pagedPath="/api/v1/search?q="+Api.encode(INDIA_MARIA_QUERIES[0])+"&type=video";
+                    load("topic:"+topic,force,this::indiaMaria);
+                }else if("Todo".equals(topic)){
                     load("trending",force,()->Api.get(this,"/api/v1/trending?region=EC").array());
                 }else{
                     String q="En vivo".equals(topic)?"en vivo ahora":topic;
@@ -349,6 +364,28 @@ public final class MainActivity extends Activity {
         lastQuery=query;
         toggleSearch(false);
         changeTab("Buscar");
+    }
+
+    /**
+     * Several searches combined, keeping only full-length films (45 min or more),
+     * so trailers and short clips do not fill the section.
+     */
+    private JSONArray indiaMaria() throws Exception{
+        JSONArray out=new JSONArray();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        Exception last=null;
+        for(String q:INDIA_MARIA_QUERIES){
+            JSONArray found;
+            try{found=Api.get(this,"/api/v1/search?q="+Api.encode(q)+"&type=video").array();}
+            catch(Exception e){last=e;continue;}
+            for(int i=0;i<found.length();i++){
+                JSONObject v=found.optJSONObject(i);
+                if(v==null || Ui.live(v) || v.optInt("lengthSeconds",0)<45*60)continue;
+                if(seen.add(Ui.id(v)))out.put(v);
+            }
+        }
+        if(out.length()==0 && last!=null)throw last;
+        return out;
     }
 
     /** Fetches up to 20 channels in parallel and interleaves their latest videos. */
@@ -579,6 +616,7 @@ public final class MainActivity extends Activity {
                 for(int i=0;i<found.length();i++){
                     JSONObject item=found.optJSONObject(i);
                     if(item==null || Ui.id(item).isEmpty() || shownIds.contains(Ui.id(item)))continue;
+                    if(minLength>0 && item.optInt("lengthSeconds",0)<minLength)continue;
                     if("Shorts".equals(tab)){
                         if(Ui.live(item))continue;
                         addShortTile(item);
@@ -589,7 +627,7 @@ public final class MainActivity extends Activity {
                     }
                     added++;
                 }
-                if(found.length()==0 || (added==0 && page>6))pageEnd=true;
+                if(found.length()==0 || (added==0 && page>(minLength>0?12:6)))pageEnd=true;
                 else scroll.post(this::fillScreen);
             });
         });
