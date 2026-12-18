@@ -25,8 +25,8 @@ final class Ui {
     static int ON;
     static int DIVIDER;
     static boolean dark;
-    /** YungaTube green accent (historical name). */
-    static final int RED = Color.rgb(22,163,74);
+    /** Accent colour chosen in Configuración (green by default). */
+    static int ACCENT = Color.rgb(22,163,74);
     static final int LIVE = Color.rgb(204,0,0);
 
     static { palette(false); }
@@ -53,6 +53,42 @@ final class Ui {
         c.getSharedPreferences(Api.PREFS,0).edit().putString("theme",mode).apply();
     }
 
+    /** Accent colours offered in Configuración → Color de la app. */
+    static final String[] ACCENT_KEYS={"green","blue","sky","teal","purple","pink","red","orange","amber","brown","slate"};
+    static final String[] ACCENT_NAMES={"Verde","Azul","Celeste","Turquesa","Morado","Rosa","Rojo","Naranja","Ámbar","Café","Grafito"};
+    static final int[] ACCENT_LIGHT={0xFF16A34A,0xFF2563EB,0xFF0284C7,0xFF0D9488,0xFF7C3AED,0xFFDB2777,0xFFDC2626,0xFFEA580C,0xFFD97706,0xFF92603A,0xFF475569};
+    static final int[] ACCENT_DARK={0xFF22C55E,0xFF60A5FA,0xFF38BDF8,0xFF2DD4BF,0xFFA78BFA,0xFFF472B6,0xFFF87171,0xFFFB923C,0xFFFBBF24,0xFFC8A27A,0xFF94A3B8};
+    private static final int[] STYLE_LIGHT={R.style.Theme_YungaTube,R.style.Theme_YungaTube_Blue,R.style.Theme_YungaTube_Sky,R.style.Theme_YungaTube_Teal,R.style.Theme_YungaTube_Purple,R.style.Theme_YungaTube_Pink,R.style.Theme_YungaTube_Red,R.style.Theme_YungaTube_Orange,R.style.Theme_YungaTube_Amber,R.style.Theme_YungaTube_Brown,R.style.Theme_YungaTube_Slate};
+    private static final int[] STYLE_DARK={R.style.Theme_YungaTube_Dark,R.style.Theme_YungaTube_Dark_Blue,R.style.Theme_YungaTube_Dark_Sky,R.style.Theme_YungaTube_Dark_Teal,R.style.Theme_YungaTube_Dark_Purple,R.style.Theme_YungaTube_Dark_Pink,R.style.Theme_YungaTube_Dark_Red,R.style.Theme_YungaTube_Dark_Orange,R.style.Theme_YungaTube_Dark_Amber,R.style.Theme_YungaTube_Dark_Brown,R.style.Theme_YungaTube_Dark_Slate};
+
+    /** Black or white, whichever reads better on the accent colour. */
+    static int onAccent() {
+        double l=(0.299*Color.red(ACCENT)+0.587*Color.green(ACCENT)+0.114*Color.blue(ACCENT))/255.0;
+        return l>0.62 ? Color.rgb(15,15,15) : Color.WHITE;
+    }
+
+    static int accentIndex(Context c) {
+        String key=c.getSharedPreferences(Api.PREFS,0).getString("accent","green");
+        int i=java.util.Arrays.asList(ACCENT_KEYS).indexOf(key);
+        return i<0?0:i;
+    }
+
+    static void setAccent(Context c, int index) {
+        c.getSharedPreferences(Api.PREFS,0).edit().putString("accent",ACCENT_KEYS[index]).apply();
+    }
+
+    /** Colours the seek bar of a media3 player view with the accent colour. */
+    static void tintPlayer(View playerView) {
+        try {
+            View bar=playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
+            if(bar instanceof androidx.media3.ui.DefaultTimeBar) {
+                androidx.media3.ui.DefaultTimeBar timeBar=(androidx.media3.ui.DefaultTimeBar)bar;
+                timeBar.setPlayedColor(ACCENT);
+                timeBar.setScrubberColor(ACCENT);
+            }
+        } catch(Exception ignored) {}
+    }
+
     /** Must run before super.onCreate so dialogs follow the same light/dark theme. */
     static void theme(Activity a) {
         String mode = themeMode(a);
@@ -61,7 +97,9 @@ final class Ui {
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES);
         palette(night);
-        a.setTheme(night ? R.style.Theme_YungaTube_Dark : R.style.Theme_YungaTube);
+        int i = accentIndex(a);
+        ACCENT = night ? ACCENT_DARK[i] : ACCENT_LIGHT[i];
+        a.setTheme(night ? STYLE_DARK[i] : STYLE_LIGHT[i]);
     }
 
     private static Boolean tv;
@@ -87,14 +125,14 @@ final class Ui {
 
     /**
      * Remote-control support: every clickable view becomes focusable and the
-     * focused one gets a green outline, so it is always clear what OK will open.
+     * focused one gets an accent-coloured outline, so it is always clear what OK will open.
      */
     static void remoteFocus(Activity a) {
         if (!isTv(a)) return;
         final View root = a.getWindow().getDecorView();
         final GradientDrawable ring = new GradientDrawable();
         ring.setColor(Color.TRANSPARENT);
-        ring.setStroke(dp(a,3), RED);
+        ring.setStroke(dp(a,3), ACCENT);
         ring.setCornerRadius(dp(a,10));
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> makeFocusable(root));
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldView, newView) -> {
@@ -162,10 +200,10 @@ final class Ui {
 
     /** Rounded chip: dark when selected, light grey otherwise. */
     static TextView pill(Context c, String message, boolean active) {
-        TextView t = text(c, message, 14, active ? ON : WHITE, true);
+        TextView t = text(c, message, 14, active ? onAccent() : WHITE, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c,14), dp(c,8), dp(c,14), dp(c,8));
-        t.setBackground(background(active ? WHITE : PANEL, 8, c));
+        t.setBackground(background(active ? ACCENT : PANEL, 8, c));
         return t;
     }
 

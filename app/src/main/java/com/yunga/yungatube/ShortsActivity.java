@@ -174,6 +174,7 @@ public class ShortsActivity extends Activity {
         page.addView(cover,new FrameLayout.LayoutParams(-1,-1));
         addShade(page);
         spinner=new ProgressBar(this);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         page.addView(spinner,new FrameLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48),Gravity.CENTER));
         paused=Ui.text(this,"▶",64,0xDDFFFFFF,true);
         paused.setVisibility(View.GONE);
@@ -213,7 +214,7 @@ public class ShortsActivity extends Activity {
         FrameLayout track=new FrameLayout(this);
         track.setBackgroundColor(0x33FFFFFF);
         progressFill=new View(this);
-        progressFill.setBackgroundColor(Ui.RED);
+        progressFill.setBackgroundColor(Ui.ACCENT);
         track.addView(progressFill,new FrameLayout.LayoutParams(0,-1));
         page.addView(track,new FrameLayout.LayoutParams(-1,Ui.dp(this,2),Gravity.BOTTOM));
         root.addView(page,new FrameLayout.LayoutParams(-1,-1));

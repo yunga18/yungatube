@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.9.5: elige el color de la app
+
+- Nueva opción ⚙ Configuración → General → **Color de la app**, con 11 colores: Verde, Azul, Celeste, Turquesa, Morado, Rosa, Rojo, Naranja, Ámbar, Café y Grafito.
+- El color se usa en la pestaña activa, los filtros y botones seleccionados, los interruptores, los botones de los avisos, la barra de carga, la barra de «seguir viendo», la barra de progreso del reproductor y de los Shorts, y el borde de selección en la TV. En modo oscuro se usa un tono más claro del mismo color.
+
 ## Novedades v0.9.4: limpieza de actualizaciones
 
 - Cuando la nueva versión ya está instalada, la app borra sola el archivo de la actualización descargada (unos 7 MB), así no se acumula espacio ocupado en el teléfono.

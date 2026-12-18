@@ -18,4 +18,64 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#0F0F0F</item>
     </style>
+    <style name="Theme.YungaTube.Blue" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#2563EB</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Blue" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#60A5FA</item>
+    </style>
+    <style name="Theme.YungaTube.Sky" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#0284C7</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Sky" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#38BDF8</item>
+    </style>
+    <style name="Theme.YungaTube.Teal" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#0D9488</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Teal" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#2DD4BF</item>
+    </style>
+    <style name="Theme.YungaTube.Purple" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#7C3AED</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Purple" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#A78BFA</item>
+    </style>
+    <style name="Theme.YungaTube.Pink" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#DB2777</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Pink" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#F472B6</item>
+    </style>
+    <style name="Theme.YungaTube.Red" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#DC2626</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Red" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#F87171</item>
+    </style>
+    <style name="Theme.YungaTube.Orange" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#EA580C</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Orange" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#FB923C</item>
+    </style>
+    <style name="Theme.YungaTube.Amber" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#D97706</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Amber" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#FBBF24</item>
+    </style>
+    <style name="Theme.YungaTube.Brown" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#92603A</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Brown" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#C8A27A</item>
+    </style>
+    <style name="Theme.YungaTube.Slate" parent="Theme.YungaTube">
+        <item name="android:colorAccent">#475569</item>
+    </style>
+    <style name="Theme.YungaTube.Dark.Slate" parent="Theme.YungaTube.Dark">
+        <item name="android:colorAccent">#94A3B8</item>
+    </style>
 </resources>

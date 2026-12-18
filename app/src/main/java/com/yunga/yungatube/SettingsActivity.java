@@ -64,6 +64,7 @@ public class SettingsActivity extends Activity {
         list.removeAllViews();
         section("General");
         row("Tema",themeLabel(Ui.themeMode(this)),this::themePicker);
+        row("Color de la app",Ui.ACCENT_NAMES[Ui.accentIndex(this)],this::accentPicker);
         toggle("Reproducción automática","Al terminar un video empieza el siguiente recomendado",
             Prefs.autoplay(this),on->Prefs.toggleAutoplay(this));
         toggle("Ventana flotante automática","Al salir de la app el video sigue en una ventanita",
@@ -103,7 +104,7 @@ public class SettingsActivity extends Activity {
 
     private void section(String name){
         if(list.getChildCount()>0)list.addView(Ui.divider(this),Ui.lp(this,-1,1));
-        TextView t=Ui.text(this,name,14,Ui.RED,true);
+        TextView t=Ui.text(this,name,14,Ui.ACCENT,true);
         t.setPadding(Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,6));
         list.addView(t);
     }
@@ -170,6 +171,56 @@ public class SettingsActivity extends Activity {
                     recreate();
                 }
             }).setNegativeButton("Cancelar",null).show();
+    }
+
+    /** Palette of accent colours: tabs, buttons, switches, progress bars and the player. */
+    private void accentPicker(){
+        int current=Ui.accentIndex(this);
+        LinearLayout grid=Ui.vertical(this);
+        grid.setPadding(Ui.dp(this,12),Ui.dp(this,8),Ui.dp(this,12),0);
+        AlertDialog[] dialog=new AlertDialog[1];
+        LinearLayout row=null;
+        int perRow=4;
+        for(int i=0;i<Ui.ACCENT_KEYS.length;i++){
+            if(i%perRow==0){
+                row=Ui.horizontal(this);
+                grid.addView(row,Ui.lp(this,-1,-2));
+            }
+            final int index=i;
+            int color=Ui.dark?Ui.ACCENT_DARK[i]:Ui.ACCENT_LIGHT[i];
+            LinearLayout cell=Ui.vertical(this);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(0,Ui.dp(this,8),0,Ui.dp(this,8));
+            TextView dot=Ui.text(this,i==current?"✓":"",20,android.graphics.Color.WHITE,true);
+            dot.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable circle=Ui.oval(color);
+            if(i==current)circle.setStroke(Ui.dp(this,3),Ui.WHITE);
+            dot.setBackground(circle);
+            cell.addView(dot,Ui.lp(this,46,46));
+            TextView name=Ui.text(this,Ui.ACCENT_NAMES[i],12,Ui.WHITE,i==current);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0,Ui.dp(this,4),0,0);
+            cell.addView(name);
+            cell.setClickable(true);
+            cell.setFocusable(true);
+            cell.setContentDescription(Ui.ACCENT_NAMES[i]);
+            cell.setOnClickListener(v->{
+                if(dialog[0]!=null)dialog[0].dismiss();
+                if(index==Ui.accentIndex(this))return;
+                Ui.setAccent(this,index);
+                themeChanged=true;
+                recreate();
+            });
+            row.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        int left=Ui.ACCENT_KEYS.length%perRow;
+        if(left>0)for(int k=left;k<perRow;k++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        TextView note=Ui.text(this,"Se usa en las pestañas, botones, interruptores, barras de progreso y el reproductor.",
+            13,Ui.MUTED,false);
+        note.setPadding(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),0);
+        grid.addView(note);
+        dialog[0]=new AlertDialog.Builder(this).setTitle("Color de la app")
+            .setView(grid).setNegativeButton("Cerrar",null).show();
     }
 
     private void showVersionInfo() {

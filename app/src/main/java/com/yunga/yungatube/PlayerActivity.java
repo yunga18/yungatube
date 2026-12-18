@@ -241,6 +241,7 @@ public final class PlayerActivity extends Activity {
         playerView=new PlayerView(this);
         playerView.setUseController(true);
         playerView.setKeepScreenOn(true);
+        Ui.tintPlayer(playerView);
         playerView.setShowNextButton(false);
         playerView.setShowPreviousButton(false);
         // A TV is always full screen, so it gets no full-screen button.

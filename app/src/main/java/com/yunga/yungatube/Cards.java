@@ -149,7 +149,7 @@ final class Cards {
             thumb.addView(track,new FrameLayout.LayoutParams(-1,Ui.dp(a,3),Gravity.BOTTOM));
             float fraction=Math.min(1f,Math.max(0.03f,resumeMs/(float)totalMs));
             View meter=new View(a);
-            meter.setBackgroundColor(Ui.LIVE);
+            meter.setBackgroundColor(Ui.ACCENT);
             meter.setPivotX(0);
             meter.setScaleX(fraction);
             thumb.addView(meter,new FrameLayout.LayoutParams(-1,Ui.dp(a,3),Gravity.BOTTOM));
@@ -171,7 +171,7 @@ final class Cards {
         }
         TextView letter=Ui.text(a,Ui.initial(video.optString("author","Y")),15,Color.WHITE,true);
         letter.setGravity(Gravity.CENTER);
-        letter.setBackground(Ui.oval(Ui.RED));
+        letter.setBackground(Ui.oval(Ui.ACCENT));
         return letter;
     }
 

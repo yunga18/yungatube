@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
 
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(Ui.LIVE));
+        progress.setIndeterminateTintList(ColorStateList.valueOf(Ui.ACCENT));
         root.addView(progress,Ui.lp(this,-1,2));
 
         scroll=new ScrollView(this);
@@ -219,10 +219,10 @@ public final class MainActivity extends Activity {
             boolean active=pair[0].equals(tab);
             LinearLayout item=Ui.vertical(this);
             item.setGravity(Gravity.CENTER);
-            TextView icon=Ui.text(this,pair[1],21,active?Ui.WHITE:Ui.MUTED,active);
+            TextView icon=Ui.text(this,pair[1],21,active?Ui.ACCENT:Ui.MUTED,active);
             icon.setGravity(Gravity.CENTER);
             item.addView(icon);
-            TextView label=Ui.text(this,pair[0],10,active?Ui.WHITE:Ui.MUTED,active);
+            TextView label=Ui.text(this,pair[0],10,active?Ui.ACCENT:Ui.MUTED,active);
             label.setGravity(Gravity.CENTER);
             label.setPadding(0,Ui.dp(this,3),0,0);
             item.addView(label);
