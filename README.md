@@ -2,6 +2,10 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.9.4: limpieza de actualizaciones
+
+- Cuando la nueva versión ya está instalada, la app borra sola el archivo de la actualización descargada (unos 20 MB), así no se acumula espacio ocupado en el teléfono.
+
 ## Novedades v0.9.3: logos de los canales
 
 - Los canales importados de Google Takeout llegaban solo con nombre (por eso se veía la inicial). Ahora la app descarga sus logos en segundo plano y los guarda; en «Seguidos» van apareciendo solos, de a poco.

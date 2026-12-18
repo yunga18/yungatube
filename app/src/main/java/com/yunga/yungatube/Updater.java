@@ -56,7 +56,36 @@ final class Updater {
     }
 
     /** Silent check at most every few hours; shows a dialog only when there is something new. */
+    /**
+     * Deletes update APKs that are already installed (the file of version N is useless
+     * once the app runs version N or newer), and forgets them in the downloads list.
+     */
+    static void cleanupInstalled(Context c) {
+        try {
+            long installed=installedCode(c);
+            File dir=c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            File[] files=dir==null?null:dir.listFiles((f,name)->name.startsWith("yungatube-update-"));
+            if(files==null) return;
+            boolean any=false;
+            for(File f:files) {
+                String n=f.getName().replace("yungatube-update-","").replace(".apk","");
+                long code;
+                try { code=Long.parseLong(n); } catch(Exception e) { code=0; }
+                if(code<=installed) { any|=f.delete(); }
+            }
+            if(any) {
+                // Downloads finished earlier are no longer needed in the system list either.
+                DownloadManager dm=(DownloadManager)c.getSystemService(Context.DOWNLOAD_SERVICE);
+                android.content.SharedPreferences prefs=c.getSharedPreferences(Api.PREFS,0);
+                long last=prefs.getLong("update_finished",-1);
+                if(dm!=null && last>=0) try { dm.remove(last); } catch(Exception ignored) {}
+                prefs.edit().remove("update_finished").apply();
+            }
+        } catch(Exception ignored) {}
+    }
+
     static void autoCheck(Activity a) {
+        cleanupInstalled(a);
         if(!supported(a))return;
         android.content.SharedPreferences prefs=a.getSharedPreferences(Api.PREFS,0);
         long last=prefs.getLong("update_checked",0);
@@ -278,7 +307,8 @@ final class Updater {
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(status==DownloadManager.STATUS_SUCCESSFUL) {
                     progress.dismiss();
-                    a.getSharedPreferences(Api.PREFS,0).edit().remove("update_download").apply();
+                    a.getSharedPreferences(Api.PREFS,0).edit().remove("update_download")
+                        .putLong("update_finished",id).apply();
                     File apk=dir==null?null:new File(dir,file);
                     if(r.sha256!=null && apk!=null && !r.sha256.equalsIgnoreCase(sha256(apk))) {
                         try { dm.remove(id); } catch(Exception ignored) {}
