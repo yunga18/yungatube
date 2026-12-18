@@ -127,6 +127,34 @@ final class Store {
         return added;
     }
 
+    /** Channels followed without a picture (imported ones have only id and name). */
+    static java.util.List<String> missingThumbnails(Context c) {
+        java.util.List<String> out=new java.util.ArrayList<>();
+        JSONArray a=subscriptions(c);
+        for(int i=0;i<a.length();i++) {
+            JSONObject o=a.optJSONObject(i);
+            if(o!=null && !o.optString("thumbnail","").startsWith("https://")
+                    && o.optString("id","").matches("UC[A-Za-z0-9_-]{22}"))
+                out.add(o.optString("id"));
+        }
+        return out;
+    }
+
+    static synchronized void setThumbnail(Context c, String id, String url, String name) {
+        if(id==null || url==null || !url.startsWith("https://")) return;
+        JSONArray a=subscriptions(c);
+        boolean changed=false;
+        for(int i=0;i<a.length();i++) {
+            JSONObject o=a.optJSONObject(i);
+            if(o==null || !id.equals(o.optString("id"))) continue;
+            try {
+                if(!url.equals(o.optString("thumbnail"))) {o.put("thumbnail",url);changed=true;}
+                if(name!=null && !name.isEmpty() && "Canal".equals(o.optString("name"))) {o.put("name",name);changed=true;}
+            } catch(Exception ignore) {}
+        }
+        if(changed) save(c,"channels",a);
+    }
+
     static boolean inWatchLater(Context c,String id) {
         JSONArray videos=list(c,"watch_later");
         for(int i=0;i<videos.length();i++) {

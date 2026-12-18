@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
         changeTab("Inicio");
         openIncoming(getIntent());
         Updater.autoCheck(this);
+        fillAvatars();
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
@@ -353,7 +354,8 @@ public final class MainActivity extends Activity {
                     ip.gravity=Gravity.CENTER_HORIZONTAL;
                     feed.addView(importButton,ip);
                 } else {
-                    load("followed:"+Store.subscriptions(this).toString(),force,this::followed);
+                    load("followed:"+Store.subscriptions(this).length(),force,this::followed);
+                    fillAvatars();
                 }
                 break;
             case "Biblioteca":
@@ -462,10 +464,7 @@ public final class MainActivity extends Activity {
             }
             int channelJobs=jobs.size();
             for(String channel:channels){
-                jobs.add(pool.submit(()->{
-                    JSONArray r=Api.get(this,"/api/v1/channels/"+channel).object().optJSONArray("latestVideos");
-                    return r==null?new JSONArray():r;
-                }));
+                jobs.add(pool.submit(()->channelVideos(channel)));
                 weights.add(4.0);
             }
             for(int k=0;k<jobs.size();k++){
@@ -537,11 +536,7 @@ public final class MainActivity extends Activity {
                 if(sub==null)continue;
                 String channel=sub.optString("id","");
                 if(!channel.matches("UC[A-Za-z0-9_-]{22}"))continue;
-                jobs.add(pool.submit(()->{
-                    JSONArray items=Api.get(this,"/api/v1/channels/"+channel)
-                        .object().optJSONArray("latestVideos");
-                    return items==null?new JSONArray():items;
-                }));
+                jobs.add(pool.submit(()->channelVideos(channel)));
             }
             List<JSONArray> lists=new ArrayList<>();
             for(Future<JSONArray> job:jobs){
@@ -555,6 +550,32 @@ public final class MainActivity extends Activity {
             }
         }finally{pool.shutdownNow();}
         return out;
+    }
+
+    /** Latest videos of a channel, carrying its picture; also saves the picture of a followed one. */
+    /** Downloads missing channel logos; the Seguidos screen redraws as they arrive. */
+    private void fillAvatars(){
+        Avatars.fill(this,()->{
+            if(!"Seguidos".equals(tab) || progress.getVisibility()==View.VISIBLE)return;
+            int y=scroll.getScrollY();
+            refresh(false);
+            scroll.post(()->scroll.scrollTo(0,y));
+        });
+    }
+
+    private JSONArray channelVideos(String channel) throws Exception{
+        JSONObject info=Api.get(this,"/api/v1/channels/"+channel).object();
+        JSONArray items=info.optJSONArray("latestVideos");
+        if(items==null)return new JSONArray();
+        String avatar=Avatars.pick(info);
+        if(!avatar.isEmpty()){
+            Store.setThumbnail(this,channel,avatar,info.optString("author",""));
+            for(int i=0;i<items.length();i++){
+                JSONObject v=items.optJSONObject(i);
+                if(v!=null && !v.optString("authorThumbnail","").startsWith("https://"))v.put("authorThumbnail",avatar);
+            }
+        }
+        return items;
     }
 
     /** Row of followed channels; each one opens its channel page. */
