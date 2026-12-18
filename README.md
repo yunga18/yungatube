@@ -2,6 +2,14 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.8.2: actualizador más claro
+
+- El aviso de nueva versión muestra cuánto pesa la descarga.
+- Ventana de progreso dentro de la app: barra, porcentaje, MB descargados de MB totales, velocidad y tiempo restante.
+- Si la descarga espera conexión o Wi-Fi, lo dice («Esperando conexión… seguirá sola»), y si no avanza en 45 s, avisa.
+- Errores en español («Sin conexión con GitHub, revisa tu Wi-Fi o datos»), con botón «Reintentar». La búsqueda reintenta sola 3 veces y espera más antes de rendirse.
+- Al cancelar o volver a intentar se borra la descarga atascada anterior.
+
 ## Novedades v0.8.1
 
 - Nueva sección **«La India María»** en el inicio: reúne las películas completas (45 min o más) de varias búsquedas y sigue cargando más al bajar.
