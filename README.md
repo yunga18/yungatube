@@ -4,7 +4,7 @@ Aplicación Android independiente, gratuita y sin cuenta de Google. El código e
 
 ## Novedades v0.9.4: limpieza de actualizaciones
 
-- Cuando la nueva versión ya está instalada, la app borra sola el archivo de la actualización descargada (unos 20 MB), así no se acumula espacio ocupado en el teléfono.
+- Cuando la nueva versión ya está instalada, la app borra sola el archivo de la actualización descargada (unos 7 MB), así no se acumula espacio ocupado en el teléfono.
 
 ## Novedades v0.9.3: logos de los canales
 
