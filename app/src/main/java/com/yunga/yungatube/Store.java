@@ -25,7 +25,8 @@ final class Store {
         JSONObject o = new JSONObject();
         try {
             for (String key : new String[]{"videoId","title","author","authorId",
-                "lengthSeconds","published","publishedText"}) {
+                "lengthSeconds","published","publishedText","viewCount",
+                "authorThumbnail","liveNow"}) {
                 if (raw.has(key)) o.put(key,raw.get(key));
             }
         } catch (Exception ignored) {}
@@ -82,6 +83,10 @@ final class Store {
     }
 
     static boolean toggleSubscription(Context c, String id, String title) {
+        return toggleSubscription(c,id,title,"");
+    }
+
+    static boolean toggleSubscription(Context c, String id, String title, String thumbnail) {
         if(id==null || id.isEmpty()) return false;
         JSONArray a=subscriptions(c), out=new JSONArray();
         boolean found=false;
@@ -92,12 +97,64 @@ final class Store {
         }
         if(!found) {
             JSONObject channel=new JSONObject();
-            try {channel.put("id",id);channel.put("name",title);} catch(Exception ignore){}
+            try {
+                channel.put("id",id);channel.put("name",title);
+                if(thumbnail!=null && !thumbnail.isEmpty())channel.put("thumbnail",thumbnail);
+            } catch(Exception ignore){}
             out.put(channel);
         }
         save(c,"channels",out);
         return !found;
     }
+    /** Adds the channels that are not followed yet; returns how many were new. */
+    static int addSubscriptions(Context c, java.util.Map<String,String> channels) {
+        JSONArray out=subscriptions(c);
+        java.util.HashSet<String> have=new java.util.HashSet<>();
+        for(int i=0;i<out.length();i++) {
+            JSONObject o=out.optJSONObject(i);
+            if(o!=null) have.add(o.optString("id"));
+        }
+        int added=0;
+        for(java.util.Map.Entry<String,String> e:channels.entrySet()) {
+            if(!have.add(e.getKey())) continue;
+            JSONObject channel=new JSONObject();
+            try { channel.put("id",e.getKey()); channel.put("name",e.getValue()); }
+            catch(Exception ignore) {}
+            out.put(channel);
+            added++;
+        }
+        if(added>0) save(c,"channels",out);
+        return added;
+    }
+
+    /** Channels followed without a picture (imported ones have only id and name). */
+    static java.util.List<String> missingThumbnails(Context c) {
+        java.util.List<String> out=new java.util.ArrayList<>();
+        JSONArray a=subscriptions(c);
+        for(int i=0;i<a.length();i++) {
+            JSONObject o=a.optJSONObject(i);
+            if(o!=null && !o.optString("thumbnail","").startsWith("https://")
+                    && o.optString("id","").matches("UC[A-Za-z0-9_-]{22}"))
+                out.add(o.optString("id"));
+        }
+        return out;
+    }
+
+    static synchronized void setThumbnail(Context c, String id, String url, String name) {
+        if(id==null || url==null || !url.startsWith("https://")) return;
+        JSONArray a=subscriptions(c);
+        boolean changed=false;
+        for(int i=0;i<a.length();i++) {
+            JSONObject o=a.optJSONObject(i);
+            if(o==null || !id.equals(o.optString("id"))) continue;
+            try {
+                if(!url.equals(o.optString("thumbnail"))) {o.put("thumbnail",url);changed=true;}
+                if(name!=null && !name.isEmpty() && "Canal".equals(o.optString("name"))) {o.put("name",name);changed=true;}
+            } catch(Exception ignore) {}
+        }
+        if(changed) save(c,"channels",a);
+    }
+
     static boolean inWatchLater(Context c,String id) {
         JSONArray videos=list(c,"watch_later");
         for(int i=0;i<videos.length();i++) {
