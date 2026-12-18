@@ -33,6 +33,11 @@
             android:name=".ChannelActivity"
             android:exported="false"/>
         <activity
+            android:name=".ShortsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/Theme.YungaTube.Dark"
+            android:exported="false"/>
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>

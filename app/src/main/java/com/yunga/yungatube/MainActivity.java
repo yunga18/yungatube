@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
     private final java.util.HashSet<String> shownIds=new java.util.HashSet<>();
     private LinearLayout shortsRow;
     private int shortsCount=0;
+    private JSONArray shortsList=new JSONArray();
     /** In-memory feed cache so returning from a video does not re-download the feed. */
     private static final long FEED_TTL_MS=10*60_000L;
     private static final HashMap<String,Object[]> FEED_CACHE=new HashMap<>();
@@ -231,6 +232,11 @@ public final class MainActivity extends Activity {
     }
 
     private void changeTab(String next){
+        // On phones Shorts is the full-screen swipe player, like TikTok or Reels.
+        if("Shorts".equals(next) && !Ui.isTv(this)){
+            ShortsActivity.open(this,null,0,true);
+            return;
+        }
         tab=next;
         tabs();
         refresh(false);
@@ -331,7 +337,7 @@ public final class MainActivity extends Activity {
                 heading.setText("Shorts");
                 // More pages come from a search; the first screen from channels' Shorts tabs.
                 pagedPath="/api/v1/search?q="+Api.encode(SHORTS_QUERY)+"&type=video";
-                load("shorts",force,this::shortsFeed);
+                load("shorts",force,()->ShortsFeed.load(this));
                 break;
             case "Seguidos":
                 heading.setText("Tus suscripciones");
@@ -573,69 +579,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private static final String SHORTS_QUERY="#shorts en español";
-    /** Popular Spanish-speaking channels used when there are few subscriptions. */
-    private static final String[] SHORTS_SEEDS={
-        "@luisitocomunica","@JuegaGerman","@elrubiusOMG","@Mikecrack","@TheGrefg",
-        "@Fernanfloo","@AuronPlay","@ibai","@LaCobraaa","@KarinaYJeimy"};
-
-    /**
-     * Shorts feed. YouTube's search hides Shorts in shelves that the extractor skips,
-     * so the real Shorts come from the "Shorts" tab of followed channels (plus popular
-     * ones), interleaved; a search fills in if that brings too little.
-     */
-    private JSONArray shortsFeed() throws Exception{
-        List<String> channels=new ArrayList<>();
-        JSONArray subs=Store.subscriptions(this);
-        List<String> mine=new ArrayList<>();
-        for(int i=0;i<subs.length();i++){
-            JSONObject sub=subs.optJSONObject(i);
-            String id=sub==null?"":sub.optString("id","");
-            if(id.matches("UC[A-Za-z0-9_-]{22}"))mine.add(id);
-        }
-        java.util.Collections.shuffle(mine);
-        for(String id:mine)if(channels.size()<10)channels.add(id);
-        if(Api.useDirect(this)){
-            List<String> seeds=new ArrayList<>(java.util.Arrays.asList(SHORTS_SEEDS));
-            java.util.Collections.shuffle(seeds);
-            for(String seed:seeds)if(channels.size()<12)channels.add(seed);
-        }
-        JSONArray out=new JSONArray();
-        Exception last=null;
-        ExecutorService pool=Executors.newFixedThreadPool(4);
-        try{
-            List<Future<JSONArray>> jobs=new ArrayList<>();
-            for(String channel:channels)jobs.add(pool.submit(()->{
-                JSONArray items=Api.get(this,"/api/v1/channels/"+channel+"/shorts")
-                    .object().optJSONArray("videos");
-                return items==null?new JSONArray():items;
-            }));
-            List<JSONArray> lists=new ArrayList<>();
-            for(Future<JSONArray> job:jobs){
-                try{lists.add(job.get(40,java.util.concurrent.TimeUnit.SECONDS));}
-                catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
-                catch(Exception e){last=e;}
-            }
-            java.util.HashSet<String> seen=new java.util.HashSet<>();
-            for(int j=0;j<30;j++)for(JSONArray items:lists){
-                JSONObject v=items.optJSONObject(j);
-                if(v==null || !seen.add(Ui.id(v)))continue;
-                v.put("isShort",true);
-                out.put(v);
-            }
-            if(out.length()<8){
-                try{
-                    JSONArray found=Api.get(this,"/api/v1/search?q="+Api.encode(SHORTS_QUERY)+"&type=video").array();
-                    for(int i=0;i<found.length();i++){
-                        JSONObject v=found.optJSONObject(i);
-                        if(v!=null && seen.add(Ui.id(v)))out.put(v);
-                    }
-                }catch(Exception e){last=e;}
-            }
-        }finally{pool.shutdownNow();}
-        if(out.length()==0 && last!=null)throw last;
-        return out;
-    }
+    private static final String SHORTS_QUERY=ShortsFeed.QUERY;
 
     /** Fetches up to 20 channels in parallel and interleaves their latest videos. */
     private JSONArray followed() throws Exception{
@@ -774,6 +718,7 @@ public final class MainActivity extends Activity {
         shownIds.clear();
         shortsRow=null;
         shortsCount=0;
+        shortsList=new JSONArray();
         if("Inicio".equals(tab))addContinueSection();
         if("Seguidos".equals(tab))addChannelStrip();
         if(items==null || items.length()==0){
@@ -833,7 +778,9 @@ public final class MainActivity extends Activity {
         }
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(tileW,tileW*16/9);
         if(shortsCount%cols!=0)p.leftMargin=gap;
-        shortsRow.addView(Cards.shortTile(this,item,()->play(item,null)),p);
+        shortsList.put(item);
+        final int at=shortsList.length()-1;
+        shortsRow.addView(Cards.shortTile(this,item,()->ShortsActivity.open(this,shortsList,at,true)),p);
         shortsCount++;
     }
 

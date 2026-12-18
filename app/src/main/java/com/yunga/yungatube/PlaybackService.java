@@ -281,6 +281,12 @@ public final class PlaybackService extends MediaSessionService {
 
     private MediaSource build(MediaItem item,String url,String manifest,boolean hls)
             throws IOException {
+        return buildSource(this,item,url,manifest,hls);
+    }
+
+    /** Also used by the Shorts player, which has its own ExoPlayer. */
+    static MediaSource buildSource(android.content.Context context,MediaItem item,String url,
+                                   String manifest,boolean hls) throws IOException {
         if(hls) {
             return new HlsMediaSource.Factory(new DefaultHttpDataSource.Factory()
                 .setUserAgent(YoutubeDataSource.USER_AGENT)
@@ -296,7 +302,7 @@ public final class PlaybackService extends MediaSessionService {
         String host=Uri.parse(url).getHost();
         DataSource.Factory data=host!=null && host.endsWith(".googlevideo.com")
             ? new YoutubeDataSource.Factory(false)
-            : new DefaultDataSource.Factory(this,new DefaultHttpDataSource.Factory()
+            : new DefaultDataSource.Factory(context,new DefaultHttpDataSource.Factory()
                 .setUserAgent(YoutubeDataSource.USER_AGENT));
         return new ProgressiveMediaSource.Factory(data).createMediaSource(item);
     }

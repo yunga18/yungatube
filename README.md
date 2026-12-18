@@ -2,6 +2,13 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.9.1: Shorts deslizables
+
+- En el teléfono, el botón **Shorts** abre los Shorts a pantalla completa, como en TikTok, Reels o YouTube: desliza hacia arriba para el siguiente y hacia abajo para el anterior. Cada Short se repite en bucle.
+- Toca para pausar; toca dos veces para darle «Me gusta» (se guarda en Favoritos). A la derecha: Me gusta, Compartir, Canal y Ver completo.
+- El siguiente Short se prepara mientras ves el actual y, al acercarte al final, cargan más.
+- Los Shorts de la página de un canal también se abren así. En la TV: ▲ ▼ cambian de Short y OK pausa.
+
 ## Novedades v0.9.0: «Para ti» e importar suscripciones
 
 - Nueva sección **Para ti** (primera en Inicio): mezcla lo que YouTube recomienda junto a los videos que viste hace poco con lo nuevo de tus canales, y da prioridad a los canales que más ves. No repite lo que ya viste y no pone más de dos seguidos del mismo canal. Todo se calcula en el teléfono, sin cuenta de Google.

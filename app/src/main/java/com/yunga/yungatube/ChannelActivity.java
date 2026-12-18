@@ -375,7 +375,7 @@ public final class ChannelActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(tileW,tileW*16/9);
         if(gridCount%3!=0)p.leftMargin=gap;
         final int index=loaded.length()-1;
-        gridRow.addView(Cards.shortTile(this,item,()->play(index)),p);
+        gridRow.addView(Cards.shortTile(this,item,()->ShortsActivity.open(this,loaded,index,false)),p);
         gridCount++;
     }
 
