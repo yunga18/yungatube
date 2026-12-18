@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.9.0: «Para ti» e importar suscripciones
+
+- Nueva sección **Para ti** (primera en Inicio): mezcla lo que YouTube recomienda junto a los videos que viste hace poco con lo nuevo de tus canales, y da prioridad a los canales que más ves. No repite lo que ya viste y no pone más de dos seguidos del mismo canal. Todo se calcula en el teléfono, sin cuenta de Google.
+- **Importar suscripciones de YouTube** (⚙ Configuración o la pestaña Seguidos): elige el .zip de Google Takeout, el `subscriptions.csv` que trae dentro o la exportación de NewPipe (.json). Los canales importados alimentan Seguidos, Shorts y Para ti.
+
 ## Novedades v0.8.3: Shorts arreglados
 
 - La sección Shorts ya muestra contenido: YouTube esconde los Shorts de la búsqueda en un formato que la app descartaba, así que ahora se toman de la pestaña «Shorts» de tus canales seguidos (y de canales populares en español), mezclados.

@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
     private EditText search;
     private LinearLayout searchBox;
     private TextView heading;
-    private String tab="Inicio", selectedTopic="Todo", librarySection="Continuar viendo";
+    private String tab="Inicio", selectedTopic=FOR_YOU, librarySection="Continuar viendo";
     private String lastQuery="";
     private int token=0;
     private boolean resumedOnce=false;
@@ -244,7 +244,7 @@ public final class MainActivity extends Activity {
             return;
         }
         ((View)filterRow.getParent()).setVisibility(View.VISIBLE);
-        String[] names={"Todo",INDIA_MARIA,"Música","Videojuegos","En vivo","Noticias","Tecnología",
+        String[] names={FOR_YOU,"Todo",INDIA_MARIA,"Música","Videojuegos","En vivo","Noticias","Tecnología",
             "Ciencia","Matemáticas","Deportes","Comedia"};
         for(String name:names){
             TextView chip=Ui.pill(this,name,name.equals(selectedTopic));
@@ -314,6 +314,10 @@ public final class MainActivity extends Activity {
                     minLength=45*60;
                     pagedPath="/api/v1/search?q="+Api.encode(INDIA_MARIA_QUERIES[0])+"&type=video";
                     load("topic:"+topic,force,this::indiaMaria);
+                }else if(FOR_YOU.equals(topic)){
+                    JSONArray h=Store.list(this,"history");
+                    String last=h.length()>0?Ui.id(h.optJSONObject(0)):"";
+                    load("foryou:"+last+"|"+Store.subscriptions(this).length(),force,this::forYou);
                 }else if("Todo".equals(topic)){
                     load("trending",force,()->Api.get(this,"/api/v1/trending?region=EC").array());
                 }else{
@@ -334,7 +338,14 @@ public final class MainActivity extends Activity {
                 if(Store.subscriptions(this).length()==0){
                     ++token;
                     progress.setVisibility(View.GONE);
-                    empty("Cuando sigas canales aparecerán sus videos aquí.\nNo necesitas iniciar sesión.");
+                    empty("Cuando sigas canales aparecerán sus videos aquí.\nNo necesitas iniciar sesión.\n\n"+
+                        "¿Ya sigues canales en YouTube? Tráelos con tu archivo de Google Takeout.");
+                    TextView importButton=Ui.pill(this,"⇩ Importar suscripciones de YouTube",true);
+                    importButton.setGravity(Gravity.CENTER);
+                    importButton.setOnClickListener(v->importHelp());
+                    LinearLayout.LayoutParams ip=Ui.lp(this,-2,40);
+                    ip.gravity=Gravity.CENTER_HORIZONTAL;
+                    feed.addView(importButton,ip);
                 } else {
                     load("followed:"+Store.subscriptions(this).toString(),force,this::followed);
                 }
@@ -386,6 +397,180 @@ public final class MainActivity extends Activity {
         }
         if(out.length()==0 && last!=null)throw last;
         return out;
+    }
+
+    static final String FOR_YOU="Para ti";
+    private static final int PICK_SUBSCRIPTIONS=41;
+
+    /**
+     * Local "Para ti": what YouTube recommends next to the videos you watched lately,
+     * plus new uploads of your channels, ranked by how often you watch each channel.
+     * Everything stays on the phone; no Google account is involved.
+     */
+    private JSONArray forYou() throws Exception{
+        JSONArray history=Store.list(this,"history"), subs=Store.subscriptions(this);
+        java.util.HashSet<String> watched=new java.util.HashSet<>(), subIds=new java.util.HashSet<>();
+        HashMap<String,Integer> likes=new HashMap<>();
+        List<String> recent=new ArrayList<>(), older=new ArrayList<>();
+        for(int i=0;i<history.length();i++){
+            JSONObject o=history.optJSONObject(i);
+            String id=o==null?"":Ui.id(o);
+            if(id.isEmpty())continue;
+            watched.add(id);
+            String author=o.optString("authorId","");
+            if(!author.isEmpty())likes.put(author,likes.getOrDefault(author,0)+1);
+            if(recent.size()<4)recent.add(id); else if(i<60)older.add(id);
+        }
+        java.util.Collections.shuffle(older);
+        List<String> seeds=new ArrayList<>(recent);
+        for(int i=0;i<Math.min(2,older.size());i++)seeds.add(older.get(i));
+        List<String> channels=new ArrayList<>();
+        for(int i=0;i<subs.length();i++){
+            JSONObject o=subs.optJSONObject(i);
+            String id=o==null?"":o.optString("id","");
+            if(id.matches("UC[A-Za-z0-9_-]{22}"))channels.add(id);
+        }
+        subIds.addAll(channels);
+        java.util.Collections.shuffle(channels);
+        if(channels.size()>5)channels=new ArrayList<>(channels.subList(0,5));
+        // Channels you watch a lot without following them.
+        List<java.util.Map.Entry<String,Integer>> fav=new ArrayList<>(likes.entrySet());
+        fav.sort((a,b)->b.getValue()-a.getValue());
+        for(java.util.Map.Entry<String,Integer> e:fav){
+            if(channels.size()>=7 || e.getValue()<2)break;
+            if(!subIds.contains(e.getKey()) && e.getKey().matches("UC[A-Za-z0-9_-]{22}"))channels.add(e.getKey());
+        }
+        HashMap<String,Double> score=new HashMap<>();
+        HashMap<String,JSONObject> videos=new HashMap<>();
+        Exception last=null;
+        ExecutorService pool=Executors.newFixedThreadPool(4);
+        try{
+            List<Future<JSONArray>> jobs=new ArrayList<>();
+            List<Double> weights=new ArrayList<>();
+            for(int k=0;k<seeds.size();k++){
+                String seed=seeds.get(k);
+                jobs.add(pool.submit(()->{
+                    JSONArray r=Api.get(this,"/api/v1/videos/"+seed).object().optJSONArray("recommendedVideos");
+                    return r==null?new JSONArray():r;
+                }));
+                weights.add(k<recent.size()?6.0-k:3.0);
+            }
+            int channelJobs=jobs.size();
+            for(String channel:channels){
+                jobs.add(pool.submit(()->{
+                    JSONArray r=Api.get(this,"/api/v1/channels/"+channel).object().optJSONArray("latestVideos");
+                    return r==null?new JSONArray():r;
+                }));
+                weights.add(4.0);
+            }
+            for(int k=0;k<jobs.size();k++){
+                JSONArray list;
+                try{list=jobs.get(k).get(40,java.util.concurrent.TimeUnit.SECONDS);}
+                catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
+                catch(Exception e){last=e;continue;}
+                boolean fromChannel=k>=channelJobs;
+                int limit=fromChannel?8:40;
+                for(int p=0;p<Math.min(limit,list.length());p++){
+                    JSONObject v=list.optJSONObject(p);
+                    String id=v==null?"":Ui.id(v);
+                    if(id.isEmpty() || watched.contains(id))continue;
+                    if(v.optBoolean("isShort",false))continue;
+                    int len=v.optInt("lengthSeconds",0);
+                    if(len>0 && len<60)continue;
+                    double add=weights.get(k)*(1.0-p/(double)(limit+5));
+                    score.put(id,score.getOrDefault(id,0.0)+add);
+                    if(!videos.containsKey(id))videos.put(id,v);
+                }
+            }
+        }finally{pool.shutdownNow();}
+        java.util.Random random=new java.util.Random();
+        for(String id:videos.keySet()){
+            String author=videos.get(id).optString("authorId","");
+            double s=score.get(id);
+            s+=Math.min(4,likes.getOrDefault(author,0)*0.8);
+            if(subIds.contains(author))s+=2;
+            score.put(id,s*(0.85+random.nextDouble()*0.3));
+        }
+        List<String> order=new ArrayList<>(videos.keySet());
+        order.sort((a,b)->Double.compare(score.get(b),score.get(a)));
+        // No more than two in a row from the same channel near the top.
+        JSONArray out=new JSONArray();
+        List<String> later=new ArrayList<>();
+        HashMap<String,Integer> perAuthor=new HashMap<>();
+        for(String id:order){
+            JSONObject v=videos.get(id);
+            String author=v.optString("authorId",v.optString("author",""));
+            int n=perAuthor.getOrDefault(author,0);
+            if(n>=2 && out.length()<40){later.add(id);continue;}
+            perAuthor.put(author,n+1);
+            out.put(v);
+        }
+        for(String id:later)out.put(videos.get(id));
+        if(out.length()<10){
+            try{
+                JSONArray trending=Api.get(this,"/api/v1/trending?region=EC").array();
+                for(int i=0;i<trending.length();i++){
+                    JSONObject v=trending.optJSONObject(i);
+                    if(v!=null && !videos.containsKey(Ui.id(v)) && !watched.contains(Ui.id(v)))out.put(v);
+                }
+            }catch(Exception e){last=e;}
+        }
+        if(out.length()==0 && last!=null)throw last;
+        return out;
+    }
+
+    private void importHelp(){
+        new AlertDialog.Builder(this).setTitle("Importar suscripciones")
+            .setMessage("Trae los canales que sigues en YouTube sin iniciar sesión:\n\n"+
+                "1. En el navegador entra a takeout.google.com con tu cuenta.\n"+
+                "2. Pulsa «Anular selección» y marca solo «YouTube y YouTube Music».\n"+
+                "3. En «Todos los datos de YouTube incluidos» deja solo «suscripciones».\n"+
+                "4. Crea la exportación y descarga el archivo .zip que te llega.\n"+
+                "5. Vuelve aquí, toca «Elegir archivo» y selecciona ese .zip "+
+                "(o el subscriptions.csv que trae dentro).\n\n"+
+                "También sirve la exportación de suscripciones de NewPipe (.json). "+
+                "Cada persona puede importar las suyas en su propio teléfono.")
+            .setPositiveButton("Elegir archivo",(d,w)->pickSubscriptions())
+            .setNegativeButton("Cancelar",null).show();
+    }
+
+    private void pickSubscriptions(){
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        try{startActivityForResult(pick,PICK_SUBSCRIPTIONS);}
+        catch(Exception e){
+            Toast.makeText(this,"Este equipo no tiene un selector de archivos. "+
+                "Importa desde el teléfono.",Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_SUBSCRIPTIONS || result!=RESULT_OK || data==null || data.getData()==null)return;
+        Uri file=data.getData();
+        Toast.makeText(this,"Leyendo suscripciones…",Toast.LENGTH_SHORT).show();
+        executor.execute(()->{
+            String message;
+            try{
+                java.util.Map<String,String> channels=Importer.read(this,file);
+                int added=Store.addSubscriptions(this,channels);
+                int already=channels.size()-added;
+                message=added==0?"Ya seguías los "+channels.size()+" canales de ese archivo."
+                    :"Se importaron "+added+" canales"+(already>0?" ("+already+" ya los seguías)":"")+
+                    ".\n\nSus videos salen en «Seguidos», sus Shorts en «Shorts» y "+
+                    "también ayudan a «Para ti».";
+            }catch(Exception e){
+                message="No se pudo importar.\n"+e.getMessage();
+            }
+            final String text=message;
+            runOnUiThread(()->{
+                if(isFinishing() || isDestroyed())return;
+                new AlertDialog.Builder(this).setTitle("Importar suscripciones")
+                    .setMessage(text).setPositiveButton("Listo",null).show();
+                refresh(true);
+            });
+        });
     }
 
     private static final String SHORTS_QUERY="#shorts en español";
@@ -858,7 +1043,8 @@ public final class MainActivity extends Activity {
             "Tema: "+themeLabel(Ui.themeMode(this)),
             "Saltar patrocinios (SponsorBlock): "+(Prefs.sponsorBlock(this)?"Activado":"Desactivado"),
             "Reproducción automática: "+(Prefs.autoplay(this)?"Activada":"Desactivada"),
-            "⟳ Buscar actualizaciones (versión "+Ui.version(this)+")"
+            "⟳ Buscar actualizaciones (versión "+Ui.version(this)+")",
+            "⇩ Importar suscripciones de YouTube"
         };
         new AlertDialog.Builder(this).setTitle("Configuración")
             .setItems(actions,(d,which)->{
@@ -872,7 +1058,8 @@ public final class MainActivity extends Activity {
                 else if(which==4)themePicker();
                 else if(which==5){Prefs.toggleSponsorBlock(this);settings();}
                 else if(which==6){Prefs.toggleAutoplay(this);settings();}
-                else Updater.check(this,true);
+                else if(which==7)Updater.check(this,true);
+                else importHelp();
             }).setNegativeButton("Cerrar",null).show();
     }
 

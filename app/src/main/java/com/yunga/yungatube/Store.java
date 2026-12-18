@@ -106,6 +106,27 @@ final class Store {
         save(c,"channels",out);
         return !found;
     }
+    /** Adds the channels that are not followed yet; returns how many were new. */
+    static int addSubscriptions(Context c, java.util.Map<String,String> channels) {
+        JSONArray out=subscriptions(c);
+        java.util.HashSet<String> have=new java.util.HashSet<>();
+        for(int i=0;i<out.length();i++) {
+            JSONObject o=out.optJSONObject(i);
+            if(o!=null) have.add(o.optString("id"));
+        }
+        int added=0;
+        for(java.util.Map.Entry<String,String> e:channels.entrySet()) {
+            if(!have.add(e.getKey())) continue;
+            JSONObject channel=new JSONObject();
+            try { channel.put("id",e.getKey()); channel.put("name",e.getValue()); }
+            catch(Exception ignore) {}
+            out.put(channel);
+            added++;
+        }
+        if(added>0) save(c,"channels",out);
+        return added;
+    }
+
     static boolean inWatchLater(Context c,String id) {
         JSONArray videos=list(c,"watch_later");
         for(int i=0;i<videos.length();i++) {
