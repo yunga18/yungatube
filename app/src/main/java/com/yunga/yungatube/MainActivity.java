@@ -123,7 +123,7 @@ public final class MainActivity extends Activity {
         refresh.setOnClickListener(v->refresh(true));
         brand.addView(refresh,Ui.lp(this,44,44));
         TextView settings=Ui.icon(this,"⚙","Ajustes de YungaTube");
-        settings.setOnClickListener(v->settings());
+        settings.setOnClickListener(v->SettingsActivity.open(this,false));
         brand.addView(settings,Ui.lp(this,44,44));
         root.addView(brand);
 
@@ -348,7 +348,7 @@ public final class MainActivity extends Activity {
                         "¿Ya sigues canales en YouTube? Tráelos con tu archivo de Google Takeout.");
                     TextView importButton=Ui.pill(this,"⇩ Importar suscripciones de YouTube",true);
                     importButton.setGravity(Gravity.CENTER);
-                    importButton.setOnClickListener(v->importHelp());
+                    importButton.setOnClickListener(v->SettingsActivity.open(this,true));
                     LinearLayout.LayoutParams ip=Ui.lp(this,-2,40);
                     ip.gravity=Gravity.CENTER_HORIZONTAL;
                     feed.addView(importButton,ip);
@@ -406,7 +406,6 @@ public final class MainActivity extends Activity {
     }
 
     static final String FOR_YOU="Para ti";
-    private static final int PICK_SUBSCRIPTIONS=41;
 
     /**
      * Local "Para ti": what YouTube recommends next to the videos you watched lately,
@@ -523,60 +522,6 @@ public final class MainActivity extends Activity {
         }
         if(out.length()==0 && last!=null)throw last;
         return out;
-    }
-
-    private void importHelp(){
-        new AlertDialog.Builder(this).setTitle("Importar suscripciones")
-            .setMessage("Trae los canales que sigues en YouTube sin iniciar sesión:\n\n"+
-                "1. En el navegador entra a takeout.google.com con tu cuenta.\n"+
-                "2. Pulsa «Anular selección» y marca solo «YouTube y YouTube Music».\n"+
-                "3. En «Todos los datos de YouTube incluidos» deja solo «suscripciones».\n"+
-                "4. Crea la exportación y descarga el archivo .zip que te llega.\n"+
-                "5. Vuelve aquí, toca «Elegir archivo» y selecciona ese .zip "+
-                "(o el subscriptions.csv que trae dentro).\n\n"+
-                "También sirve la exportación de suscripciones de NewPipe (.json). "+
-                "Cada persona puede importar las suyas en su propio teléfono.")
-            .setPositiveButton("Elegir archivo",(d,w)->pickSubscriptions())
-            .setNegativeButton("Cancelar",null).show();
-    }
-
-    private void pickSubscriptions(){
-        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        pick.addCategory(Intent.CATEGORY_OPENABLE);
-        pick.setType("*/*");
-        try{startActivityForResult(pick,PICK_SUBSCRIPTIONS);}
-        catch(Exception e){
-            Toast.makeText(this,"Este equipo no tiene un selector de archivos. "+
-                "Importa desde el teléfono.",Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);
-        if(request!=PICK_SUBSCRIPTIONS || result!=RESULT_OK || data==null || data.getData()==null)return;
-        Uri file=data.getData();
-        Toast.makeText(this,"Leyendo suscripciones…",Toast.LENGTH_SHORT).show();
-        executor.execute(()->{
-            String message;
-            try{
-                java.util.Map<String,String> channels=Importer.read(this,file);
-                int added=Store.addSubscriptions(this,channels);
-                int already=channels.size()-added;
-                message=added==0?"Ya seguías los "+channels.size()+" canales de ese archivo."
-                    :"Se importaron "+added+" canales"+(already>0?" ("+already+" ya los seguías)":"")+
-                    ".\n\nSus videos salen en «Seguidos», sus Shorts en «Shorts» y "+
-                    "también ayudan a «Para ti».";
-            }catch(Exception e){
-                message="No se pudo importar.\n"+e.getMessage();
-            }
-            final String text=message;
-            runOnUiThread(()->{
-                if(isFinishing() || isDestroyed())return;
-                new AlertDialog.Builder(this).setTitle("Importar suscripciones")
-                    .setMessage(text).setPositiveButton("Listo",null).show();
-                refresh(true);
-            });
-        });
     }
 
     private static final String SHORTS_QUERY=ShortsFeed.QUERY;
@@ -980,112 +925,6 @@ public final class MainActivity extends Activity {
         feed.addView(view,Ui.lp(this,-1,-2));
     }
 
-    private void settings(){
-        String[] actions={
-            "Fuente de videos: "+(Api.useDirect(this)?"Directa (NewPipe)":"Invidious"),
-            "Ventana flotante automática: "+(
-                getSharedPreferences(Api.PREFS,0).getBoolean("auto_pip",true)?"Activada":"Desactivada"),
-            "Información de versión y funciones",
-            "Privacidad y limitaciones",
-            "Tema: "+themeLabel(Ui.themeMode(this)),
-            "Saltar patrocinios (SponsorBlock): "+(Prefs.sponsorBlock(this)?"Activado":"Desactivado"),
-            "Reproducción automática: "+(Prefs.autoplay(this)?"Activada":"Desactivada"),
-            "⟳ Buscar actualizaciones (versión "+Ui.version(this)+")",
-            "⇩ Importar suscripciones de YouTube"
-        };
-        new AlertDialog.Builder(this).setTitle("Configuración")
-            .setItems(actions,(d,which)->{
-                if(which==0)serverPicker();
-                else if(which==1){
-                    boolean prior=getSharedPreferences(Api.PREFS,0).getBoolean("auto_pip",true);
-                    getSharedPreferences(Api.PREFS,0).edit().putBoolean("auto_pip",!prior).apply();
-                    settings();
-                } else if(which==2)showVersionInfo();
-                else if(which==3)privacy();
-                else if(which==4)themePicker();
-                else if(which==5){Prefs.toggleSponsorBlock(this);settings();}
-                else if(which==6){Prefs.toggleAutoplay(this);settings();}
-                else if(which==7)Updater.check(this,true);
-                else importHelp();
-            }).setNegativeButton("Cerrar",null).show();
-    }
-
-    private static String themeLabel(String mode){
-        return "dark".equals(mode)?"Oscuro":("light".equals(mode)?"Claro":"Según el sistema");
-    }
-
-    private void themePicker(){
-        String[] modes={"system","light","dark"};
-        String[] labels={"Según el sistema","Claro","Oscuro"};
-        int current=java.util.Arrays.asList(modes).indexOf(Ui.themeMode(this));
-        new AlertDialog.Builder(this).setTitle("Tema")
-            .setSingleChoiceItems(labels,Math.max(0,current),(d,which)->{
-                d.dismiss();
-                if(!modes[which].equals(Ui.themeMode(this))){
-                    Ui.setThemeMode(this,modes[which]);
-                    recreate();
-                }
-            }).setNegativeButton("Cancelar",null).show();
-    }
-
-    private void showVersionInfo() {
-        new AlertDialog.Builder(this)
-            .setTitle("YungaTube · versión "+Ui.version(this))
-            .setMessage("Edición instalada: "+getPackageName()+
-                "\n\nPara encontrar los controles de reproducción, abre un video "+
-                "y toca «☾ Funciones» en la barra superior. Allí están "+
-                "Temporizador, calidad, velocidad, ventana flotante, solo "+
-                "audio, descargas, Ver después y favoritos.\n\n"+
-                "Si la app muestra otro número de versión, estás abriendo "+
-                "una instalación anterior.")
-            .setPositiveButton("Entendido",null).show();
-    }
-
-    private void serverPicker(){
-        String[] options={
-            "Directa · NewPipe (recomendada)",
-            "Nadeko","NerdVPN","ChocolateMoo","Tiekoetter",
-            "Servidor HTTPS propio..."
-        };
-        new AlertDialog.Builder(this).setTitle("Fuente para obtener videos")
-            .setMessage("La fuente directa consulta YouTube sin iniciar sesión. "+
-                "Las instancias de Invidious son servicios de terceros y pueden fallar.")
-            .setItems(options,(d,index)->{
-                if(index==0){Api.selectDirect(this);refresh(true);}
-                else if(index<=Api.INSTANCES.length){
-                    Api.setInstance(this,Api.INSTANCES[index-1]);
-                    refresh(true);
-                }else customServer();
-            }).setNegativeButton("Cancelar",null).show();
-    }
-
-    private void customServer(){
-        EditText input=new EditText(this);
-        input.setSingleLine();
-        input.setText(Api.configured(this));
-        new AlertDialog.Builder(this).setTitle("Servidor Invidious HTTPS")
-            .setView(input)
-            .setPositiveButton("Aplicar",(d,w)->{
-                String entered=Api.validate(input.getText().toString());
-                if(entered==null)
-                    Toast.makeText(this,"Introduce un dominio HTTPS válido",Toast.LENGTH_LONG).show();
-                else{Api.setInstance(this,entered);refresh(true);}
-            }).setNegativeButton("Cancelar",null).show();
-    }
-
-    private void privacy(){
-        new AlertDialog.Builder(this).setTitle("Sobre YungaTube")
-            .setMessage("YungaTube es una aplicación independiente y no está afiliada "+
-                "a YouTube. No solicita una cuenta de Google. Los favoritos, "+
-                "el historial y las listas se guardan localmente. "+
-                "El modo directo consulta servidores de YouTube; las instancias "+
-                "Invidious son servicios de terceros. "+
-                "La reproducción y las descargas dependen de los formatos "+
-                "disponibles y pueden dejar de funcionar. No incluye YouTube "+
-                "Music Premium, beneficios de membresía ni contenido protegido.")
-            .setPositiveButton("Entendido",null).show();
-    }
-
     @Override protected void onStart(){
         super.onStart();
         mini.onStart();
@@ -1102,6 +941,17 @@ public final class MainActivity extends Activity {
         super.onResume();
         mini.onResume();
         Updater.resumePending(this);
+        if(SettingsActivity.themeChanged){
+            SettingsActivity.themeChanged=false;
+            SettingsActivity.contentChanged=false;
+            recreate();
+            return;
+        }
+        if(SettingsActivity.contentChanged){
+            SettingsActivity.contentChanged=false;
+            refresh(true);
+            return;
+        }
         // Re-render with fresh local progress; the network feed comes from cache
         // so the list (and scroll position) is kept after closing a video.
         // The first resume follows onCreate, which already started loading.

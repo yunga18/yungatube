@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.9.2: Configuración como página
+
+- ⚙ Configuración ahora es una página completa, como en YouTube, con secciones: General (tema, reproducción automática, ventana flotante y SponsorBlock con interruptores), Suscripciones e historial (importar suscripciones, borrar historial), Fuente de videos, Actualizaciones y Acerca de.
+- Al volver, la pantalla principal se actualiza sola si cambiaste el tema, la fuente o importaste canales.
+
 ## Novedades v0.9.1: Shorts deslizables
 
 - En el teléfono, el botón **Shorts** abre los Shorts a pantalla completa, como en TikTok, Reels o YouTube: desliza hacia arriba para el siguiente y hacia abajo para el anterior. Cada Short se repite en bucle.
