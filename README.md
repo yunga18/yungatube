@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.8.3: Shorts arreglados
+
+- La sección Shorts ya muestra contenido: YouTube esconde los Shorts de la búsqueda en un formato que la app descartaba, así que ahora se toman de la pestaña «Shorts» de tus canales seguidos (y de canales populares en español), mezclados.
+- Al bajar, siguen cargando más Shorts (solo videos cortos, de hasta 3 minutos).
+
 ## Novedades v0.8.2: actualizador más claro
 
 - El aviso de nueva versión muestra cuánto pesa la descarga.
