@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # write: publish each signed build as a GitHub release for in-app updates.
+  contents: write
 
 jobs:
   build:
@@ -31,7 +32,6 @@ jobs:
 
       - name: Comprobar configuración de firma estable
         id: signing
-        if: github.event_name != 'pull_request'
         env:
           SIGNING_BUNDLE: ${{ secrets.YUNGATUBE_SIGNING_BUNDLE }}
         shell: bash
@@ -55,7 +55,10 @@ jobs:
           grep -q 'continueWatching' app/src/main/java/com/yunga/yungatube/Store.java
           grep -q 'addContinueSection' app/src/main/java/com/yunga/yungatube/MainActivity.java
           grep -q 'savePlaybackPosition' app/src/main/java/com/yunga/yungatube/PlaybackService.java
-          test -f app/src/main/res/drawable-nodpi/logo_yungatube.jpg
+          test -f app/src/main/res/drawable-nodpi/logo_yungatube.png
+          test -f app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -q 'class MiniPlayer' app/src/main/java/com/yunga/yungatube/MiniPlayer.java
+          grep -q 'ChannelActivity' app/src/main/AndroidManifest.xml
 
       - name: Compilar APK de prueba (no actualizable)
         run: gradle --no-daemon :app:assembleDebug
@@ -66,7 +69,10 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep '^package:'
 
+      # Only published while the permanent key is missing: each run signs it
+      # with a different temporary key, so it can never update itself.
       - name: Subir APK de prueba separada
+        if: steps.signing.outputs.ready != 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: YungaTube-PRUEBA-no-actualizable
@@ -112,3 +118,25 @@ jobs:
           name: YungaTube-firma-estable
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      # The app's "Buscar actualizaciones" reads the latest release, so every
+      # signed build is published as release build-N (versionCode 1000+N).
+      - name: Publicar versión para actualizar desde la app
+        if: steps.signing.outputs.ready == 'yes' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          APK="YungaTube-${VERSION}-build${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          awk '/^## Novedades/{n++} n==1' README.md > notes.md
+          [ -s notes.md ] || echo "YungaTube ${VERSION}" > notes.md
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" \
+            --title "YungaTube ${VERSION} (build ${GITHUB_RUN_NUMBER})" --notes-file notes.md --latest
+          # Keep only the 5 newest builds.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^build-' | tail -n +6 \
+            | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes

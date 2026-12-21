@@ -26,8 +26,9 @@ android {
         applicationId 'com.yunga.yungatube'
         minSdk 24
         targetSdk 35
-        versionCode 8
-        versionName '0.3.5'
+        // Every CI build gets a higher number, so each APK installs over the previous one.
+        versionCode 1000 + ((System.getenv('GITHUB_RUN_NUMBER') ?: '0') as Integer)
+        versionName '0.9.6'
     }
 
     signingConfigs {
@@ -53,7 +54,7 @@ android {
         // testing only and intentionally installs as a separate app.
         debug {
             applicationIdSuffix '.revision35'
-            manifestPlaceholders = [appLabel: 'YT Verde 0.3.5']
+            manifestPlaceholders = [appLabel: 'YT Verde']
         }
         // Stable identity and certificate are both required for updates.
         // Distinct package ID means the OLD app is never removed.
@@ -69,7 +70,7 @@ android {
 }
 
 dependencies {
-    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.26.5'
+    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.1'
     implementation 'androidx.media3:media3-exoplayer:1.9.4'
     implementation 'androidx.media3:media3-exoplayer-dash:1.9.4'
     implementation 'androidx.media3:media3-exoplayer-hls:1.9.4'
