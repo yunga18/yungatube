@@ -185,7 +185,7 @@ public final class PlayerActivity extends Activity {
             }
         });
         viewport=new FrameLayout(this){
-            private float downX, downY, lastY;
+            private float downX, downY, lastY, downLocalY;
             /** 0 none, 1 drag to minimize, 2 brightness, 3 volume. */
             private int mode=0;
             private final int slop=ViewConfiguration.get(PlayerActivity.this).getScaledTouchSlop();
@@ -197,13 +197,18 @@ public final class PlayerActivity extends Activity {
             @Override public boolean onInterceptTouchEvent(MotionEvent e){
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
-                        downX=e.getRawX();downY=lastY=e.getRawY();mode=0;
+                        downX=e.getRawX();downY=lastY=e.getRawY();downLocalY=e.getY();mode=0;
                         return false;
                     case MotionEvent.ACTION_MOVE:{
                         if(e.getPointerCount()>1 || pinch.isInProgress())return false;
                         float dx=e.getRawX()-downX, dy=e.getRawY()-downY;
                         if(Math.abs(dy)<slop*2 || Math.abs(dy)<Math.abs(dx)*1.5f)return false;
                         if(isWide()){
+                            // Off unless enabled in Configuración, and never from the top or
+                            // bottom edge, where people pull the notifications or the clock.
+                            if(!Prefs.swipeAdjust(PlayerActivity.this))return false;
+                            float edge=getHeight()*0.15f;
+                            if(downLocalY<edge || downLocalY>getHeight()-edge)return false;
                             // Full screen: left half = brightness, right half = volume.
                             mode=e.getX()<getWidth()/2f?2:3;
                             startAdjust(mode);

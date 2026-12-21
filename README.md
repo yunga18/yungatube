@@ -2,6 +2,11 @@
 
 Aplicación Android independiente, gratuita y sin cuenta de Google. El código está publicado bajo GPL-3.0-or-later.
 
+## Novedades v0.9.6: gestos de brillo y volumen opcionales
+
+- En pantalla completa, deslizar ya no cambia el brillo ni el volumen: así puedes bajar las notificaciones o mirar la hora sin tocar nada.
+- Si te gustan esos gestos, actívalos en ⚙ Configuración → General → «Gestos de brillo y volumen». Aun activados, no responden si empiezas a deslizar desde el borde de arriba o de abajo de la pantalla.
+
 ## Novedades v0.9.5: elige el color de la app
 
 - Nueva opción ⚙ Configuración → General → **Color de la app**, con 11 colores: Verde, Azul, Celeste, Turquesa, Morado, Rosa, Rojo, Naranja, Ámbar, Café y Grafito.

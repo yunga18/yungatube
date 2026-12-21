@@ -21,6 +21,12 @@ final class Prefs {
         p(c).edit().putBoolean("autoplay",!autoplay(c)).apply();
     }
 
+    /** Swipe up/down in full screen to change brightness (left) and volume (right). Off by default. */
+    static boolean swipeAdjust(Context c) { return p(c).getBoolean("swipe_adjust",false); }
+    static void setSwipeAdjust(Context c,boolean on) {
+        p(c).edit().putBoolean("swipe_adjust",on).apply();
+    }
+
     /** Preferred subtitle language ("" = off, "es-auto" = auto-translated to Spanish). */
     static String captions(Context c) { return p(c).getString("captions",""); }
     static void setCaptions(Context c,String value) {

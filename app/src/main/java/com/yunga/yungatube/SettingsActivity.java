@@ -70,6 +70,8 @@ public class SettingsActivity extends Activity {
         toggle("Ventana flotante automática","Al salir de la app el video sigue en una ventanita",
             getSharedPreferences(Api.PREFS,0).getBoolean("auto_pip",true),
             on->getSharedPreferences(Api.PREFS,0).edit().putBoolean("auto_pip",on).apply());
+        toggle("Gestos de brillo y volumen","En pantalla completa, deslizar a la izquierda cambia el brillo "+
+            "y a la derecha el volumen",Prefs.swipeAdjust(this),on->Prefs.setSwipeAdjust(this,on));
         toggle("Saltar patrocinios (SponsorBlock)","Omite anuncios dentro del video y autopromociones",
             Prefs.sponsorBlock(this),on->Prefs.toggleSponsorBlock(this));
 
